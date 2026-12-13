@@ -42,8 +42,8 @@
 
   function lbsToKg(lbs) { return lbs * 0.45359237; }
   function kgToLbs(kg) { return kg / 0.45359237; }
-  function toKg(val, unit) { return unit === "kg" ? val : lbsToKg(val); }
-  function toLbs(val, unit) { return unit === "lbs" ? val : kgToLbs(val); }
+  function toKg(val, unit = "lbs") { return unit === "kg" ? val : lbsToKg(val); }
+  function toLbs(val, unit = "lbs") { return unit === "lbs" ? val : kgToLbs(val); }
   function round1(n) { return Math.round(n * 10) / 10; }
 
   // Supports both single rep count ("10") and per-set list ("10,9,8" or "10/9/8")
@@ -159,12 +159,11 @@
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 
-  // Request persistent storage so Chrome avoids auto-evicting logs
   if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persist().catch(() => {});
   }
 
-  // -------------------- Theme & Network & Wake Lock & PWA Install --------------------
+  // -------------------- Theme, Network, Wake Lock & PWA Install --------------------
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -312,7 +311,7 @@
     }
   }
 
-function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWaistCm) {
+  function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWaistCm) {
     const p = state.profile;
     const age = Number(p.age) || 26;
     const heightCm = Number(p.heightCm) || 172;
@@ -364,7 +363,6 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
     const minCal = p.sex === "female" ? 1200 : 1400;
     const targetCal = tdee > 0 ? Math.max(minCal, Math.round(tdee + calDelta)) : 0;
     const actualDelta = tdee > 0 ? Math.round(targetCal - tdee) : 0;
-    // ~7700 kcal per 1 kg body weight
     const weeklyKg = Number(((actualDelta * 7) / 7700).toFixed(2));
 
     // Healthy weight ranges in kg
@@ -372,7 +370,7 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
     const healthyMaxKg = heightM > 0 ? round1(24.9 * heightM * heightM) : 0;
     const asianMaxKg = heightM > 0 ? round1(22.9 * heightM * heightM) : 0;
 
-    // Macros: Protein (~1.8-2.0 g/kg, capped safely if BMI > 28), Fat (~25% kcal), Carbs (remainder)
+    // Macros
     const proteinPerKg = p.goal === "recomp" || p.goal === "cut" ? 2.0 : 1.8;
     const refWeightKg = bmi >= 28 && healthyMaxKg > 0 ? healthyMaxKg : weightKg;
     const proteinG = Math.round(refWeightKg * proteinPerKg);
@@ -417,13 +415,14 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
     };
   }
 
+  // Philippine (PSH/PHA) Home & Clinic BP Classification
   function classifyBP(sys, dia) {
     if (!sys || !dia) return null;
     if (sys > 180 || dia > 120) {
       return {
-        label: "Hypertensive Crisis",
+        label: "Severe BP Elevation",
         tier: "danger",
-        note: "Very high reading (>180/120). Sit quietly for 5 mins and re-measure. Seek urgent medical care if paired with chest pain, headache, or shortness of breath."
+        note: "Very high reading (>180/120). Rest 5 mins and re-check. Seek urgent medical care if you have chest pain, severe headache, or shortness of breath."
       };
     }
     if (sys < 90 || dia < 60) {
@@ -435,29 +434,29 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
     }
     if (sys >= 140 || dia >= 90) {
       return {
-        label: "High BP — Stage 2",
+        label: "Hypertension Range (>=140/90)",
         tier: "danger",
-        note: "Elevated >=140/90. Take seated at-rest readings over several days and consider consulting a physician."
+        note: "Meets the Philippine clinic hypertension cutoff (>=140/90). Track seated resting readings over several days and consult a doctor if persistent."
       };
     }
-    if ((sys >= 130 && sys <= 139) || (dia >= 80 && dia <= 89)) {
+    if (sys >= 135 || dia >= 85) {
       return {
-        label: "High BP — Stage 1",
+        label: "High Home BP (>=135/85)",
         tier: "warn",
-        note: "Borderline/Stage 1 range. Watch sodium, caffeine, stress, alcohol, and prioritize 7+ hours of sleep and cardio."
+        note: "Meets the PSH / Asian Home BP hypertension threshold (>=135/85). Monitor morning & evening averages and tighten sleep, sodium, and cardio."
       };
     }
-    if (sys >= 120 && sys <= 129 && dia < 80) {
+    if (sys >= 120 || dia >= 80) {
       return {
-        label: "Elevated BP (Borderline)",
+        label: "Borderline BP (120–134 / 80–84)",
         tier: "warn",
-        note: "Slightly above ideal (<120/80). Good early signal to tighten recovery, hydration, and light cardio."
+        note: "Philippine Borderline range (above ideal <120/80). Good early reminder to watch salt, stress, caffeine, and sleep."
       };
     }
     return {
-      label: "Normal BP",
+      label: "Normal BP (<120/80)",
       tier: "good",
-      note: "Healthy resting blood pressure (<120/80 mmHg)."
+      note: "Optimal resting blood pressure (<120/80 mmHg)."
     };
   }
 
@@ -486,9 +485,9 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
       }
       if (bmi >= 23 && (!whtr || whtr >= 0.48)) {
         return {
-          label: "Normal Weight (Upper Borderline)",
+          label: "PH/Asian Overweight Borderline (BMI 23–24.9)",
           tier: "info",
-          note: "Healthy BMI range, sitting near the upper-normal 23–24.9 threshold. Track waist weekly to confirm muscle gain vs fat gain."
+          note: "Normal globally, but inside the Asian/PH 23–24.9 at-risk zone. Track waist weekly to confirm muscle gain vs. fat gain."
         };
       }
       return {
@@ -506,7 +505,7 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
         };
       }
       return {
-        label: "Overweight Range (BMI 25–29.9)",
+        label: "Overweight / Asian Obese I (BMI 25–29.9)",
         tier: "warn",
         note: whtr && whtr >= 0.52
           ? `Waist-to-Height (${whtr}) indicates elevated abdominal fat. Keep lifting heavy, hit protein, and run a steady deficit.`
@@ -565,7 +564,6 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
       }
     }
 
-    // Cross-tab sleep check
     const recentSleep = getSortedSleepDesc().find((s) => s.date === entry.date);
     if (recentSleep && Number(recentSleep.hours) < 6 && bp && bp.tier !== "good") {
       warnings.push({
@@ -577,6 +575,35 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
     }
 
     return warnings;
+  }
+
+  function getVitalsAverages(count = 7) {
+    const desc = getSortedVitalsDesc();
+    const bpList = desc.filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0).slice(0, count);
+    const wtList = desc.filter((v) => Number(v.weightVal) > 0).slice(0, count);
+    const prefUnit = state.settings.defaultWeightUnit || "lbs";
+
+    let bpAvg = null;
+    if (bpList.length) {
+      const sys = Math.round(bpList.reduce((s, v) => s + Number(v.sys), 0) / bpList.length);
+      const dia = Math.round(bpList.reduce((s, v) => s + Number(v.dia), 0) / bpList.length);
+      const pulseList = bpList.filter((v) => Number(v.pulse) > 0);
+      const pulse = pulseList.length
+        ? Math.round(pulseList.reduce((s, v) => s + Number(v.pulse), 0) / pulseList.length)
+        : null;
+      bpAvg = { sys, dia, pulse, count: bpList.length, cls: classifyBP(sys, dia) };
+    }
+
+    let weightAvg = null;
+    if (wtList.length) {
+      const sum = wtList.reduce((s, v) => {
+        const val = Number(v.weightVal);
+        return s + (prefUnit === "lbs" ? toLbs(val, v.weightUnit || "lbs") : toKg(val, v.weightUnit || "lbs"));
+      }, 0);
+      weightAvg = { val: round1(sum / wtList.length), unit: prefUnit, count: wtList.length };
+    }
+
+    return { bpAvg, weightAvg };
   }
 
   // -------------------- TAB 1: GYM LOGIC --------------------
@@ -742,7 +769,6 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
       showToast("Workout saved to history!");
     }
 
-    // Keep current exercises ready for next time, reset notes & date
     state.draftWorkout.date = getLocalDateISO();
     state.draftWorkout.notes = "";
     saveState();
@@ -750,35 +776,6 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
   }
 
   // -------------------- TAB 2: VITALS LOGIC --------------------
-function getVitalsAverages(count = 5) {
-    const desc = getSortedVitalsDesc();
-    const bpList = desc.filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0).slice(0, count);
-    const wtList = desc.filter((v) => Number(v.weightVal) > 0).slice(0, count);
-    const prefUnit = state.settings.defaultWeightUnit || "lbs";
-
-    let bpAvg = null;
-    if (bpList.length) {
-      const sys = Math.round(bpList.reduce((s, v) => s + Number(v.sys), 0) / bpList.length);
-      const dia = Math.round(bpList.reduce((s, v) => s + Number(v.dia), 0) / bpList.length);
-      const pulseList = bpList.filter((v) => Number(v.pulse) > 0);
-      const pulse = pulseList.length
-        ? Math.round(pulseList.reduce((s, v) => s + Number(v.pulse), 0) / pulseList.length)
-        : null;
-      bpAvg = { sys, dia, pulse, count: bpList.length, cls: classifyBP(sys, dia) };
-    }
-
-    let weightAvg = null;
-    if (wtList.length) {
-      const sum = wtList.reduce((s, v) => {
-        const val = Number(v.weightVal);
-        return s + (prefUnit === "lbs" ? toLbs(val, v.weightUnit || "lbs") : toKg(val, v.weightUnit || "lbs"));
-      }, 0);
-      weightAvg = { val: round1(sum / wtList.length), unit: prefUnit, count: wtList.length };
-    }
-
-    return { bpAvg, weightAvg };
-  }
-  
   function renderLiveVitalsPreview() {
     const sys = document.getElementById("vitals-sys").value;
     const dia = document.getElementById("vitals-dia").value;
@@ -800,18 +797,16 @@ function getVitalsAverages(count = 5) {
     }
 
     const alerts = analyzeVitalsEntry(sample);
-    if (!alerts.length) {
-      container.innerHTML = `<p class="hint-text">Enter BP (Systolic/Diastolic) or Weight to analyze.</p>`;
-      return;
-    }
+    const { bpAvg, weightAvg } = getVitalsAverages(7);
 
-const { bpAvg, weightAvg } = getVitalsAverages(7);
     if (bpAvg) {
       alerts.push({
         title: `BP Average (Last ${bpAvg.count}): ${bpAvg.sys}/${bpAvg.dia} mmHg`,
         badge: bpAvg.cls ? bpAvg.cls.label : "Average",
         tier: bpAvg.cls ? bpAvg.cls.tier : "info",
-        desc: bpAvg.pulse ? `Average pulse: ${bpAvg.pulse} bpm across your last ${bpAvg.count} BP logs.` : `Average across your last ${bpAvg.count} BP logs.`
+        desc: bpAvg.pulse
+          ? `Average pulse: ${bpAvg.pulse} bpm across your last ${bpAvg.count} BP logs.`
+          : `Average across your last ${bpAvg.count} BP logs.`
       });
     }
     if (weightAvg) {
@@ -821,6 +816,11 @@ const { bpAvg, weightAvg } = getVitalsAverages(7);
         tier: "info",
         desc: "Smooths out daily water and food fluctuations."
       });
+    }
+
+    if (!alerts.length) {
+      container.innerHTML = `<p class="hint-text">Enter BP (Systolic/Diastolic) or Weight to analyze.</p>`;
+      return;
     }
 
     container.innerHTML = alerts.map((a) => `
@@ -846,8 +846,8 @@ const { bpAvg, weightAvg } = getVitalsAverages(7);
       const bpBadge = bp ? `<span class="pill pill-${bp.tier}">${escapeHtml(bp.label)}</span>` : "";
       const bpText = v.sys && v.dia ? `${v.sys}/${v.dia} mmHg` : "No BP";
       const wtText = v.weightVal ? `${v.weightVal} ${v.weightUnit}` : "";
-      const pulseText = v.pulse ? `• HR ${v.pulse}` : "";
-      const waistText = v.waistCm ? `• Waist ${v.waistCm} cm` : "";
+      const pulseText = v.pulse ? `HR ${v.pulse}` : "";
+      const waistText = v.waistCm ? `Waist ${v.waistCm} cm` : "";
 
       return `
         <div class="log-item">
@@ -921,7 +921,6 @@ const { bpAvg, weightAvg } = getVitalsAverages(7);
     syncProfileFromVitals();
     saveState();
 
-    // Clear numeric inputs
     ["vitals-sys", "vitals-dia", "vitals-pulse", "vitals-weight", "vitals-waist", "vitals-notes"].forEach((id) => {
       document.getElementById(id).value = "";
     });
@@ -940,12 +939,11 @@ const { bpAvg, weightAvg } = getVitalsAverages(7);
     hint.textContent = `≈ ${ft}' ${inches}" (${(cm / 100).toFixed(2)} m)`;
   }
 
-function renderProfileMetrics() {
+  function renderProfileMetrics() {
     const stats = computeProfileStats();
     const body = classifyBodyStatus(stats);
     const isMale = state.profile.sex !== "female";
 
-    // Asian (PH DOH / WHO Asia-Pacific) vs Global BMI context
     let bmiGlobalCat = "—";
     let bmiAsianCat = "—";
     if (stats.bmi > 0) {
@@ -967,7 +965,6 @@ function renderProfileMetrics() {
       }
     }
 
-    // Body fat % category
     let bfCat = "Add Waist & Neck (cm)";
     if (stats.bodyFatPct !== null) {
       const bf = stats.bodyFatPct;
@@ -978,7 +975,6 @@ function renderProfileMetrics() {
       }
     }
 
-    // Delta from Asian max (22.9) and Global max (24.9) in kg
     let wtRangeSub = `Asian optimal (18.5–22.9): ${stats.healthyMinKg}–${stats.asianMaxKg} kg`;
     if (stats.weightKg > 0 && stats.asianMaxKg > 0) {
       const diffAsian = round1(stats.weightKg - stats.asianMaxKg);
@@ -1001,7 +997,6 @@ function renderProfileMetrics() {
     const paceStr = stats.weeklyKg > 0 ? `+${stats.weeklyKg} kg/wk` : `${stats.weeklyKg} kg/wk`;
     const asianWaistLimit = isMale ? 90 : 80;
 
-    // Check latest BP to personalize sodium note
     const latestBP = getSortedVitalsDesc().find((v) => Number(v.sys) > 0 && Number(v.dia) > 0);
     const bpInfo = latestBP ? classifyBP(Number(latestBP.sys), Number(latestBP.dia)) : null;
     const sodiumNote = bpInfo && bpInfo.tier !== "good"
@@ -1295,7 +1290,6 @@ function renderProfileMetrics() {
       return poly + dots;
     }).join("");
 
-    // X-axis first & last labels
     const firstSeries = seriesList.find((s) => s.points.length) || { points: [] };
     const xFirst = firstSeries.points[0]?.label || "";
     const xLast = firstSeries.points[firstSeries.points.length - 1]?.label || "";
@@ -1370,7 +1364,6 @@ function renderProfileMetrics() {
         </div>
       `;
 
-      // Populate strength selector
       const allExNames = new Set(DEFAULT_EXERCISES);
       state.workouts.forEach((w) => (w.exercises || []).forEach((e) => allExNames.add(e.name)));
       const sel = document.getElementById("strength-chart-select");
@@ -1380,7 +1373,6 @@ function renderProfileMetrics() {
 
       renderStrengthChart();
 
-      // Weight chart (normalized to default weight unit)
       const prefUnit = state.settings.defaultWeightUnit;
       const weightPts = [...state.vitals]
         .filter((v) => Number(v.weightVal) > 0)
@@ -1392,7 +1384,6 @@ function renderProfileMetrics() {
         }));
       renderLineChartSVG("chart-weight", [{ name: `Weight (${prefUnit})`, color: "var(--accent)", points: weightPts }]);
 
-      // BP chart
       const bpEntries = [...state.vitals]
         .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
         .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
@@ -1402,7 +1393,6 @@ function renderProfileMetrics() {
         { name: "Diastolic", color: "var(--info)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.dia) })) }
       ], { refLine: 120 });
 
-      // Sleep chart
       const sleepPts = [...state.sleep]
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-20)
@@ -1416,6 +1406,34 @@ function renderProfileMetrics() {
         </div>
       `;
     }
+  }
+
+  function renderStrengthChart() {
+    const exName = document.getElementById("strength-chart-select").value;
+    const prefUnit = state.settings.defaultWeightUnit;
+    const target = exName.toLowerCase();
+
+    const ptsWeight = [];
+    const pts1RM = [];
+
+    [...state.workouts]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .forEach((w) => {
+        const match = (w.exercises || []).find((e) => e.name.toLowerCase() === target);
+        if (match && Number(match.weight) > 0) {
+          const wt = prefUnit === "lbs"
+            ? toLbs(Number(match.weight), match.unit || "lbs")
+            : toKg(Number(match.weight), match.unit || "lbs");
+          const { maxReps } = parseReps(match.reps, match.sets);
+          ptsWeight.push({ label: w.date.slice(5), y: round1(wt) });
+          pts1RM.push({ label: w.date.slice(5), y: round1(estimate1RM(wt, maxReps || 1)) });
+        }
+      });
+
+    renderLineChartSVG("chart-strength", [
+      { name: `Working Weight (${prefUnit})`, color: "var(--accent)", points: ptsWeight.slice(-20) },
+      { name: `Est. 1RM (${prefUnit})`, color: "var(--info)", points: pts1RM.slice(-20) }
+    ]);
   }
 
   // -------------------- TAB 6: HISTORY & EXCEL EXPORT --------------------
@@ -1478,7 +1496,7 @@ function renderProfileMetrics() {
       vitalsRows.push({ Date: "", Time: "", Systolic_mmHg: "", Diastolic_mmHg: "", Pulse_bpm: "", BP_Status: "No vitals logged yet", Weight: "", Weight_Unit: "", Waist_cm: "", BMI: "", Body_Status: "", Notes: "" });
     }
     const wsVitals = XLSX.utils.json_to_sheet(vitalsRows);
-    wsVitals["!cols"] = [{ wch: 12 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 22 }, { wch: 9 }, { wch: 11 }, { wch: 10 }, { wch: 8 }, { wch: 30 }, { wch: 28 }];
+    wsVitals["!cols"] = [{ wch: 12 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 28 }, { wch: 9 }, { wch: 11 }, { wch: 10 }, { wch: 8 }, { wch: 32 }, { wch: 28 }];
     XLSX.utils.book_append_sheet(wb, wsVitals, "BP_and_Weight");
 
     // Sheet 3: Sleep
@@ -1508,21 +1526,26 @@ function renderProfileMetrics() {
       { Metric: "Sex", Value: p.sex },
       { Metric: "Height (cm)", Value: p.heightCm },
       { Metric: `Current Weight (${p.weightUnit})`, Value: p.weightVal },
+      { Metric: "Current Weight (kg)", Value: stats.weightKg },
+      { Metric: "Healthy Weight Range Global (kg)", Value: `${stats.healthyMinKg} - ${stats.healthyMaxKg}` },
+      { Metric: "Healthy Weight Range Asian (kg)", Value: `${stats.healthyMinKg} - ${stats.asianMaxKg}` },
       { Metric: "Waist (cm)", Value: p.waistCm || "" },
       { Metric: "Neck (cm)", Value: p.neckCm || "" },
       { Metric: "BMI", Value: stats.bmi },
       { Metric: "Waist-to-Height Ratio", Value: stats.whtr ?? "" },
       { Metric: "Estimated Body Fat % (Navy)", Value: stats.bodyFatPct ?? "" },
+      { Metric: "Lean Mass (kg) / FFMI", Value: stats.leanMassKg !== null ? `${stats.leanMassKg} kg (FFMI ${stats.ffmi})` : "" },
       { Metric: "Body Composition Status", Value: body ? body.label : "" },
       { Metric: "BMR (kcal/day)", Value: stats.bmr },
       { Metric: "Maintenance TDEE (kcal/day)", Value: stats.tdee },
       { Metric: "Goal", Value: p.goal },
       { Metric: "Target Daily Calories", Value: stats.targetCal },
-      { Metric: "Target Daily Protein (g)", Value: stats.proteinG },
+      { Metric: "Daily Macros (P / C / F)", Value: `${stats.proteinG}g / ${stats.carbG}g / ${stats.fatG}g` },
+      { Metric: "Target Daily Fiber (g)", Value: stats.fiberG },
       { Metric: "Target Water (L/day)", Value: stats.waterL }
     ];
     const wsProfile = XLSX.utils.json_to_sheet(profileRows);
-    wsProfile["!cols"] = [{ wch: 30 }, { wch: 36 }];
+    wsProfile["!cols"] = [{ wch: 34 }, { wch: 38 }];
     XLSX.utils.book_append_sheet(wb, wsProfile, "Profile_Summary");
 
     return wb;
@@ -1645,12 +1668,10 @@ function renderProfileMetrics() {
 
   // -------------------- Event Bindings --------------------
   function bindEvents() {
-    // Bottom nav
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
-    // Header actions
     document.getElementById("btn-theme").addEventListener("click", () => {
       state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
       applyTheme(state.settings.theme);
@@ -1665,13 +1686,11 @@ function renderProfileMetrics() {
       document.getElementById("btn-install").classList.add("hidden");
     });
 
-    // Rest timer
     document.querySelectorAll("[data-timer]").forEach((b) => {
       b.addEventListener("click", () => startTimer(Number(b.dataset.timer)));
     });
     document.getElementById("btn-timer-stop").addEventListener("click", () => stopTimer(false));
 
-    // Gym draft inputs (delegated)
     const exList = document.getElementById("exercise-cards");
     exList.addEventListener("input", (e) => {
       const idx = Number(e.target.dataset.idx);
@@ -1754,7 +1773,6 @@ function renderProfileMetrics() {
     });
     document.getElementById("btn-save-workout").addEventListener("click", saveWorkoutSession);
 
-    // Vitals events
     ["vitals-sys", "vitals-dia", "vitals-pulse", "vitals-weight", "vitals-waist", "vitals-date"].forEach((id) => {
       document.getElementById(id).addEventListener("input", renderLiveVitalsPreview);
     });
@@ -1771,7 +1789,6 @@ function renderProfileMetrics() {
       renderVitalsTab();
     });
 
-    // Profile events
     document.getElementById("prof-sex").addEventListener("change", (e) => {
       document.getElementById("prof-hip-wrap").classList.toggle("hidden", e.target.value !== "female");
     });
@@ -1786,7 +1803,6 @@ function renderProfileMetrics() {
     });
     document.getElementById("btn-save-profile").addEventListener("click", saveProfile);
 
-    // Sleep events
     document.getElementById("sleep-bedtime").addEventListener("change", autoComputeSleepHours);
     document.getElementById("sleep-waketime").addEventListener("change", autoComputeSleepHours);
     document.querySelectorAll("#sleep-quality-row .qual-btn").forEach((b) => {
@@ -1804,10 +1820,8 @@ function renderProfileMetrics() {
       renderSleepTab();
     });
 
-    // Trends strength exercise selector
     document.getElementById("strength-chart-select").addEventListener("change", renderStrengthChart);
 
-    // Export & History events
     document.getElementById("btn-export-xlsx").addEventListener("click", downloadExcel);
     if (navigator.share) {
       document.getElementById("btn-share-xlsx").classList.remove("hidden");
@@ -1865,7 +1879,6 @@ function renderProfileMetrics() {
       renderHistory();
     });
 
-    // Delegated Edit / Delete / Copy across Vitals, Sleep, History lists
     document.addEventListener("click", (e) => {
       const t = e.target;
 
