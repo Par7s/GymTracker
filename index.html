@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="description" content="Personal strength training, blood pressure, weight, body composition, and sleep tracker with Excel export." />
+  <title>IronVital — Strength & Health Tracker</title>
+
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- SheetJS for real multi-sheet .xlsx export (cached by sw.js for offline use) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-left">
+      <div class="brand-row">
+        <span class="brand-dot" id="net-dot" title="Status"></span>
+        <h1>IronVital</h1>
+      </div>
+      <p class="header-sub" id="header-greeting">Personal Gym &amp; Health Log</p>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="icon-btn hidden" id="btn-install" title="Install App">Install</button>
+      <button type="button" class="icon-btn" id="btn-wakelock" title="Keep screen awake in gym">Awake: Off</button>
+      <button type="button" class="icon-btn" id="btn-theme" title="Toggle Dark/Light Theme">Light</button>
+    </div>
+  </header>
+
+  <!-- Rest Timer Bar (available across gym sessions) -->
+  <div class="timer-bar" id="timer-bar">
+    <div class="timer-left">
+      <span class="timer-label">Rest Timer</span>
+      <span class="timer-readout" id="timer-display">00:00</span>
+    </div>
+    <div class="timer-btns">
+      <button type="button" class="chip-btn" data-timer="60">60s</button>
+      <button type="button" class="chip-btn" data-timer="90">90s</button>
+      <button type="button" class="chip-btn" data-timer="120">2m</button>
+      <button type="button" class="chip-btn danger-chip hidden" id="btn-timer-stop">Stop</button>
+    </div>
+  </div>
+
+  <main class="app-main">
+    <!-- ==================== TAB 1: GYM / STRENGTH ==================== -->
+    <section class="tab-panel active" id="tab-gym">
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Load / Copy Exercises</h2>
+          <button type="button" class="ghost-btn small" id="btn-reset-draft">Default 7</button>
+        </div>
+        <div class="row-gap">
+          <select id="session-copy-select" class="input flex-1">
+            <option value="">-- Pick a past session or template --</option>
+          </select>
+          <button type="button" class="secondary-btn" id="btn-load-session">Load</button>
+        </div>
+        <p class="hint-text">Copies the exact exercise list, weights, sets, and reps from that date into today's draft.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Active Workout</h2>
+          <span class="pill pill-info hidden" id="editing-workout-badge">Editing Saved Session</span>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Session Date</span>
+            <input type="date" id="workout-date" class="input" />
+          </label>
+          <label class="field">
+            <span>Session Label (optional)</span>
+            <input type="text" id="workout-title" class="input" placeholder="e.g. Upper Push/Pull" />
+          </label>
+        </div>
+
+        <div id="exercise-cards" class="exercise-list"></div>
+
+        <div class="add-exercise-box">
+          <h3>Add Exercise</h3>
+          <div class="row-gap">
+            <select id="quick-add-select" class="input flex-1">
+              <option value="">Quick-pick common exercise...</option>
+              <option value="Bench Press">Bench Press</option>
+              <option value="Overhead Press">Overhead Press</option>
+              <option value="Squat">Squat</option>
+              <option value="Romanian Deadlift">Romanian Deadlift</option>
+              <option value="Leg Press">Leg Press</option>
+              <option value="Leg Curl">Leg Curl</option>
+              <option value="Calf Raise">Calf Raise</option>
+              <option value="Dips">Dips</option>
+              <option value="Face Pull">Face Pull</option>
+              <option value="Hammer Curl">Hammer Curl</option>
+            </select>
+            <button type="button" class="secondary-btn" id="btn-quick-add">Add</button>
+          </div>
+          <div class="row-gap mt-sm">
+            <input type="text" id="custom-exercise-input" class="input flex-1" placeholder="Or type custom exercise name..." />
+            <button type="button" class="secondary-btn" id="btn-add-custom">Custom +</button>
+          </div>
+        </div>
+
+        <label class="field mt-md">
+          <span>Session Notes / Thoughts</span>
+          <textarea id="workout-notes" class="input textarea" rows="3" placeholder="How did energy, pump, form, or joints feel today?"></textarea>
+        </label>
+
+        <div class="row-gap mt-md">
+          <button type="button" class="primary-btn flex-1" id="btn-save-workout">Save Workout Session</button>
+          <button type="button" class="ghost-btn hidden" id="btn-cancel-edit-workout">Cancel Edit</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: DAILY VITALS (BP & WEIGHT) ==================== -->
+    <section class="tab-panel" id="tab-vitals">
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Log Blood Pressure &amp; Weight</h2>
+          <span class="pill pill-info hidden" id="editing-vitals-badge">Editing Entry</span>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Date</span>
+            <input type="date" id="vitals-date" class="input" />
+          </label>
+          <label class="field">
+            <span>Time</span>
+            <input type="time" id="vitals-time" class="input" />
+          </label>
+        </div>
+
+        <div class="grid-3 mt-sm">
+          <label class="field">
+            <span>Systolic (mmHg)</span>
+            <input type="number" inputmode="numeric" id="vitals-sys" class="input" placeholder="120" min="50" max="260" />
+          </label>
+          <label class="field">
+            <span>Diastolic (mmHg)</span>
+            <input type="number" inputmode="numeric" id="vitals-dia" class="input" placeholder="80" min="30" max="160" />
+          </label>
+          <label class="field">
+            <span>Pulse (bpm)</span>
+            <input type="number" inputmode="numeric" id="vitals-pulse" class="input" placeholder="72" min="30" max="220" />
+          </label>
+        </div>
+
+        <div class="grid-2 mt-sm">
+          <label class="field">
+            <span>Weight</span>
+            <div class="input-unit-wrap">
+              <input type="number" inputmode="decimal" step="0.1" id="vitals-weight" class="input" placeholder="155.0" />
+              <button type="button" class="unit-toggle" id="vitals-weight-unit">lbs</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>Waist (cm, optional)</span>
+            <input type="number" inputmode="decimal" step="0.1" id="vitals-waist" class="input" placeholder="e.g. 84" />
+          </label>
+        </div>
+        <p class="hint-text">Saving weight (and waist) automatically syncs your Profile in Tab 3.</p>
+
+        <label class="field mt-sm">
+          <span>Daily Notes</span>
+          <input type="text" id="vitals-notes" class="input" placeholder="e.g. Morning fasted, after coffee, stressed..." />
+        </label>
+
+        <div class="row-gap mt-md">
+          <button type="button" class="primary-btn flex-1" id="btn-save-vitals">Save Daily Log</button>
+          <button type="button" class="ghost-btn hidden" id="btn-cancel-edit-vitals">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Smart Alerts & Interpretation -->
+      <div class="card" id="vitals-analysis-card">
+        <h2>Health Analysis &amp; Warnings</h2>
+        <div id="vitals-live-feedback" class="feedback-stack"></div>
+      </div>
+
+      <div class="card">
+        <h2>Recent Vitals Logs</h2>
+        <div id="vitals-recent-list" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: PERSONAL PROFILE ==================== -->
+    <section class="tab-panel" id="tab-profile">
+      <div class="card">
+        <h2>Personal Info (Calculation Basis)</h2>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Name (optional)</span>
+            <input type="text" id="prof-name" class="input" placeholder="Your name" />
+          </label>
+          <label class="field">
+            <span>Age (years)</span>
+            <input type="number" inputmode="numeric" id="prof-age" class="input" placeholder="28" min="13" max="110" />
+          </label>
+        </div>
+
+        <div class="grid-2 mt-sm">
+          <label class="field">
+            <span>Biological Sex</span>
+            <select id="prof-sex" class="input">
+              <option value="male">Male</option>
+              <option value="female">Female</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Height (cm)</span>
+            <input type="number" inputmode="decimal" step="0.5" id="prof-height" class="input" placeholder="172" min="100" max="240" />
+          </label>
+        </div>
+        <p class="hint-text" id="prof-height-imperial"></p>
+
+        <div class="grid-2 mt-sm">
+          <label class="field">
+            <span>Current Weight</span>
+            <div class="input-unit-wrap">
+              <input type="number" inputmode="decimal" step="0.1" id="prof-weight" class="input" placeholder="155" />
+              <button type="button" class="unit-toggle" id="prof-weight-unit">lbs</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>Default Weight Unit</span>
+            <select id="prof-pref-unit" class="input">
+              <option value="lbs">lbs (Pounds)</option>
+              <option value="kg">kg (Kilograms)</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint-text" id="prof-weight-sync-note">Auto-updates whenever you log weight in Tab 2.</p>
+
+        <div class="grid-3 mt-sm">
+          <label class="field">
+            <span>Waist (cm)</span>
+            <input type="number" inputmode="decimal" step="0.1" id="prof-waist" class="input" placeholder="84" />
+          </label>
+          <label class="field">
+            <span>Neck (cm)</span>
+            <input type="number" inputmode="decimal" step="0.1" id="prof-neck" class="input" placeholder="38" />
+          </label>
+          <label class="field hidden" id="prof-hip-wrap">
+            <span>Hip (cm)</span>
+            <input type="number" inputmode="decimal" step="0.1" id="prof-hip" class="input" placeholder="95" />
+          </label>
+        </div>
+        <p class="hint-text">Waist &amp; Neck allow US Navy Body Fat % and Waist-to-Height checks (fixes BMI blind spots for skinny-fat or muscular builds).</p>
+
+        <div class="grid-2 mt-sm">
+          <label class="field">
+            <span>Activity Level</span>
+            <select id="prof-activity" class="input">
+              <option value="1.2">Sedentary (desk, little exercise)</option>
+              <option value="1.375">Light (1–2 workouts/wk)</option>
+              <option value="1.55">Moderate (3–5 workouts/wk)</option>
+              <option value="1.725">Active (6–7 workouts/wk)</option>
+              <option value="1.9">Very Active (physical job + gym)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Fitness Goal</span>
+            <select id="prof-goal" class="input">
+              <option value="recomp">Body Recomp (Fix Skinny Fat)</option>
+              <option value="cut">Fat Loss (-450 kcal)</option>
+              <option value="maintain">Maintain Weight</option>
+              <option value="bulk">Lean Muscle Gain (+250 kcal)</option>
+            </select>
+          </label>
+        </div>
+
+        <button type="button" class="primary-btn full-width mt-md" id="btn-save-profile">Save Profile</button>
+      </div>
+
+      <div class="card">
+        <h2>Calculated Health &amp; Nutrition Targets</h2>
+        <div id="profile-metrics-grid" class="metrics-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: SLEEP TRACKER ==================== -->
+    <section class="tab-panel" id="tab-sleep">
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Sleep Tracker</h2>
+          <span class="pill pill-info hidden" id="editing-sleep-badge">Editing Entry</span>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>Wake Date</span>
+            <input type="date" id="sleep-date" class="input" />
+          </label>
+          <label class="field">
+            <span>Bedtime (opt)</span>
+            <input type="time" id="sleep-bedtime" class="input" />
+          </label>
+          <label class="field">
+            <span>Wake Time (opt)</span>
+            <input type="time" id="sleep-waketime" class="input" />
+          </label>
+        </div>
+
+        <div class="grid-2 mt-sm">
+          <label class="field">
+            <span>Hours Slept</span>
+            <input type="number" inputmode="decimal" step="0.1" min="0" max="24" id="sleep-hours" class="input" placeholder="7.5" />
+          </label>
+          <div class="field">
+            <span>Sleep Quality (1–5)</span>
+            <div class="quality-row" id="sleep-quality-row">
+              <button type="button" class="qual-btn" data-q="1">1</button>
+              <button type="button" class="qual-btn" data-q="2">2</button>
+              <button type="button" class="qual-btn active" data-q="3">3</button>
+              <button type="button" class="qual-btn" data-q="4">4</button>
+              <button type="button" class="qual-btn" data-q="5">5</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint-text">Tip: Enter Bedtime &amp; Wake Time to auto-calculate hours, or type Hours Slept directly.</p>
+
+        <label class="field mt-sm">
+          <span>Sleep Notes</span>
+          <input type="text" id="sleep-notes" class="input" placeholder="e.g. Woke up once, late coffee, rested..." />
+        </label>
+
+        <div class="row-gap mt-md">
+          <button type="button" class="primary-btn flex-1" id="btn-save-sleep">Save Sleep Log</button>
+          <button type="button" class="ghost-btn hidden" id="btn-cancel-edit-sleep">Cancel</button>
+        </div>
+      </div>
+
+      <div class="card" id="sleep-summary-card"></div>
+
+      <div class="card">
+        <h2>Recent Sleep Logs</h2>
+        <div id="sleep-recent-list" class="log-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: TRENDS & READINESS ==================== -->
+    <section class="tab-panel" id="tab-trends">
+      <div class="card">
+        <h2>Readiness &amp; Weekly Snapshot</h2>
+        <div id="trends-snapshot" class="metrics-grid"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Strength Progression</h2>
+          <select id="strength-chart-select" class="input compact-select"></select>
+        </div>
+        <div id="chart-strength" class="chart-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Weight Trend</h2>
+        <div id="chart-weight" class="chart-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Blood Pressure Trend (mmHg)</h2>
+        <div id="chart-bp" class="chart-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Sleep Duration (hrs)</h2>
+        <div id="chart-sleep" class="chart-box"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: HISTORY & EXCEL EXPORT ==================== -->
+    <section class="tab-panel" id="tab-export">
+      <div class="card">
+        <h2>Excel (.xlsx) Export &amp; Backups</h2>
+        <p class="hint-text">Exports a single multi-sheet Excel workbook containing Workouts, BP &amp; Weight, Sleep, and Profile Summary.</p>
+
+        <div class="stack-gap mt-sm">
+          <button type="button" class="primary-btn full-width" id="btn-export-xlsx">Download Excel Workbook (.xlsx)</button>
+          <button type="button" class="secondary-btn full-width hidden" id="btn-share-xlsx">Share Excel (.xlsx) via Android</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <h3>Phone Transfer / Safety Backup (JSON)</h3>
+        <div class="grid-2 mt-sm">
+          <button type="button" class="secondary-btn" id="btn-export-json">Export JSON Backup</button>
+          <label class="secondary-btn file-btn">
+            Restore JSON
+            <input type="file" id="input-import-json" accept="application/json,.json" hidden />
+          </label>
+        </div>
+
+        <button type="button" class="danger-btn full-width mt-md" id="btn-reset-all">Reset All Local Data</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Full History</h2>
+          <span class="hint-text" id="history-count"></span>
+        </div>
+        <div class="filter-bar" id="history-filter-bar">
+          <button type="button" class="chip-btn active" data-filter="all">All</button>
+          <button type="button" class="chip-btn" data-filter="workout">Workouts</button>
+          <button type="button" class="chip-btn" data-filter="vitals">Vitals</button>
+          <button type="button" class="chip-btn" data-filter="sleep">Sleep</button>
+        </div>
+        <div id="history-list" class="log-list mt-sm"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Banner -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Bottom Tab Navigation -->
+  <nav class="bottom-nav" aria-label="Main Tabs">
+    <button type="button" class="nav-btn active" data-tab="gym">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h2v10H6V7zm10 0h2v10h-2V7zM3 9h2v6H3V9zm16 0h2v6h-2V9zM8 11h8v2H8v-2z"/></svg>
+      <span>Gym</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="vitals">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.5-9.5-9C.6 8.5 2.7 4.5 6.5 4.5c2 0 3.7 1 4.5 2.4.8-1.4 2.5-2.4 4.5-2.4 3.8 0 5.9 4 4 7.5C19 16.5 12 21 12 21zm-1-10.5L9.5 13H7v1.5h3.5l1-1.8 1.5 3.3 1.5-2.5H17V12h-3l-1 1.6-2-3.1z"/></svg>
+      <span>Vitals</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="profile">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z"/></svg>
+      <span>Profile</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="sleep">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 3a9 9 0 1 0 8.5 12A7 7 0 0 1 12.5 3z"/></svg>
+      <span>Sleep</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="trends">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z"/></svg>
+      <span>Trends</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="export">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zm7-18v11.17l3.59-3.58L17 11l-5 5-5-5 1.41-1.41L11 13.17V2h1z"/></svg>
+      <span>Export</span>
+    </button>
+  </nav>
+</body>
+</html>
