@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironvital-cache-v1";
+const CACHE_NAME = "ironvital-cache-v2";
 
 const CORE_ASSETS = [
   "./",
@@ -16,9 +16,19 @@ const OPTIONAL_ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
+  // Opt out of Chrome Android's ServiceWorkerAutoPreload (prevents blank screen on Chrome 143+)
+  if (typeof event.addRoutes === "function" && typeof URLPattern !== "undefined") {
+    try {
+      event.addRoutes({
+        condition: { urlPattern: new URLPattern({}) },
+        source: "fetch-event"
+      });
+    } catch { /* ignore if unsupported */ }
+  }
+
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(CORE_ASSETS);
+      await Promise.allSettled(CORE_ASSETS.map((url) => cache.add(url)));
       await Promise.allSettled(OPTIONAL_ASSETS.map((url) => cache.add(url)));
     })
   );
@@ -37,6 +47,29 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
+  // Network-first for HTML page navigations, with offline cache fallback
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          }
+          return res;
+        })
+        .catch(async () => {
+          const cached = await caches.match("./index.html");
+          return cached || new Response("Offline and not cached yet.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain" }
+          });
+        })
+    );
+    return;
+  }
+
+  // Cache-first for CSS/JS/icons/SheetJS
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
@@ -48,11 +81,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => {
-          if (event.request.mode === "navigate") {
-            return caches.match("./index.html");
-          }
-        });
+        .catch(() => new Response("", { status: 504 }));
     })
   );
 });
