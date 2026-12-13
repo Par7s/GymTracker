@@ -1320,118 +1320,102 @@ function renderProfileMetrics() {
   }
 
   function renderTrends() {
-    // Snapshot cards
-    const now = Date.now();
-    const weekAgoISO = getLocalDateISO(new Date(now - 7 * 86400000));
-    const workouts7d = state.workouts.filter((w) => w.date >= weekAgoISO).length;
+    try {
+      const now = Date.now();
+      const weekAgoISO = getLocalDateISO(new Date(now - 7 * 86400000));
+      const workouts7d = state.workouts.filter((w) => w.date >= weekAgoISO).length;
 
-    const vitalsDesc = getSortedVitalsDesc();
-    const latestWeight = vitalsDesc.find((v) => Number(v.weightVal) > 0);
-    const latestBP = vitalsDesc.find((v) => Number(v.sys) > 0 && Number(v.dia) > 0);
-    const bpInfo = latestBP ? classifyBP(Number(latestBP.sys), Number(latestBP.dia)) : null;
+      const vitalsDesc = getSortedVitalsDesc();
+      const latestWeight = vitalsDesc.find((v) => Number(v.weightVal) > 0);
+      const latestBP = vitalsDesc.find((v) => Number(v.sys) > 0 && Number(v.dia) > 0);
+      const bpInfo = latestBP ? classifyBP(Number(latestBP.sys), Number(latestBP.dia)) : null;
 
-    const sleep7 = getSortedSleepDesc().slice(0, 7);
-    const sleepAvg = sleep7.length ? round1(sleep7.reduce((s, x) => s + Number(x.hours), 0) / sleep7.length) : null;
+      const sleep7 = getSortedSleepDesc().slice(0, 7);
+      const sleepAvg = sleep7.length
+        ? round1(sleep7.reduce((s, x) => s + Number(x.hours), 0) / sleep7.length)
+        : null;
 
-    document.getElementById("trends-snapshot").innerHTML = `
-      <div class="metric-tile">
-        <div class="metric-label">Weight Avg (Last ${weightAvg ? weightAvg.count : 0})</div>
-        <div class="metric-val">${weightAvg ? `${weightAvg.val} ${weightAvg.unit}` : "—"}</div>
-        <div class="metric-sub">Smooths daily water swings</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">BP Avg (Last ${bpAvg ? bpAvg.count : 0})</div>
-        <div class="metric-val">${bpAvg ? `${bpAvg.sys}/${bpAvg.dia}` : "—"}</div>
-        <div class="metric-sub">${bpAvg?.cls ? escapeHtml(bpAvg.cls.label) : "No BP logged"}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Workouts (Last 7 Days)</div>
-        <div class="metric-val">${workouts7d} sessions</div>
-        <div class="metric-sub">Total saved: ${state.workouts.length}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Latest Weight</div>
-        <div class="metric-val">${latestWeight ? `${latestWeight.weightVal} ${latestWeight.weightUnit}` : `${state.profile.weightVal} ${state.profile.weightUnit}`}</div>
-        <div class="metric-sub">${latestWeight ? latestWeight.date : "Profile baseline"}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Latest Blood Pressure</div>
-        <div class="metric-val">${latestBP ? `${latestBP.sys}/${latestBP.dia}` : "—"}</div>
-        <div class="metric-sub">${bpInfo ? escapeHtml(bpInfo.label) : "No BP logged"}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">7-Day Sleep Avg</div>
-        <div class="metric-val">${sleepAvg !== null ? `${sleepAvg} hrs` : "—"}</div>
-        <div class="metric-sub">${sleepAvg !== null ? (sleepAvg >= 7 ? "Good recovery" : "Needs more rest") : "No sleep logged"}</div>
-      </div>
-    `;
+      const { bpAvg, weightAvg } = getVitalsAverages(7);
 
-    // Populate strength selector
-    const allExNames = new Set(DEFAULT_EXERCISES);
-    state.workouts.forEach((w) => (w.exercises || []).forEach((e) => allExNames.add(e.name)));
-    const sel = document.getElementById("strength-chart-select");
-    const prevSel = sel.value || "Incline Bench Press";
-    sel.innerHTML = [...allExNames].map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
-    if ([...allExNames].includes(prevSel)) sel.value = prevSel;
+      document.getElementById("trends-snapshot").innerHTML = `
+        <div class="metric-tile">
+          <div class="metric-label">Workouts (Last 7 Days)</div>
+          <div class="metric-val">${workouts7d} sessions</div>
+          <div class="metric-sub">Total saved: ${state.workouts.length}</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">Latest Weight</div>
+          <div class="metric-val">${latestWeight ? `${latestWeight.weightVal} ${latestWeight.weightUnit}` : `${state.profile.weightVal} ${state.profile.weightUnit}`}</div>
+          <div class="metric-sub">${latestWeight ? latestWeight.date : "Profile baseline"}</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">Latest Blood Pressure</div>
+          <div class="metric-val">${latestBP ? `${latestBP.sys}/${latestBP.dia}` : "—"}</div>
+          <div class="metric-sub">${bpInfo ? escapeHtml(bpInfo.label) : "No BP logged"}</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">7-Day Sleep Avg</div>
+          <div class="metric-val">${sleepAvg !== null ? `${sleepAvg} hrs` : "—"}</div>
+          <div class="metric-sub">${sleepAvg !== null ? (sleepAvg >= 7 ? "Good recovery" : "Needs more rest") : "No sleep logged"}</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">Weight Avg (Last ${weightAvg ? weightAvg.count : 0})</div>
+          <div class="metric-val">${weightAvg ? `${weightAvg.val} ${weightAvg.unit}` : "—"}</div>
+          <div class="metric-sub">Smooths daily water swings</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">BP Avg (Last ${bpAvg ? bpAvg.count : 0})</div>
+          <div class="metric-val">${bpAvg ? `${bpAvg.sys}/${bpAvg.dia}` : "—"}</div>
+          <div class="metric-sub">${bpAvg?.cls ? escapeHtml(bpAvg.cls.label) : "No BP logged"}</div>
+        </div>
+      `;
 
-    renderStrengthChart();
+      // Populate strength selector
+      const allExNames = new Set(DEFAULT_EXERCISES);
+      state.workouts.forEach((w) => (w.exercises || []).forEach((e) => allExNames.add(e.name)));
+      const sel = document.getElementById("strength-chart-select");
+      const prevSel = sel.value || "Incline Bench Press";
+      sel.innerHTML = [...allExNames].map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+      if ([...allExNames].includes(prevSel)) sel.value = prevSel;
 
-    // Weight chart (normalized to default weight unit)
-    const prefUnit = state.settings.defaultWeightUnit;
-    const weightPts = [...state.vitals]
-      .filter((v) => Number(v.weightVal) > 0)
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(-20)
-      .map((v) => ({
-        label: v.date.slice(5),
-        y: round1(prefUnit === "lbs" ? toLbs(Number(v.weightVal), v.weightUnit) : toKg(Number(v.weightVal), v.weightUnit))
-      }));
-    renderLineChartSVG("chart-weight", [{ name: `Weight (${prefUnit})`, color: "var(--accent)", points: weightPts }]);
+      renderStrengthChart();
 
-    // BP chart
-    const bpEntries = [...state.vitals]
-      .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
-      .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
-      .slice(-20);
-    renderLineChartSVG("chart-bp", [
-      { name: "Systolic", color: "var(--danger)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.sys) })) },
-      { name: "Diastolic", color: "var(--info)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.dia) })) }
-    ], { refLine: 120 });
+      // Weight chart (normalized to default weight unit)
+      const prefUnit = state.settings.defaultWeightUnit;
+      const weightPts = [...state.vitals]
+        .filter((v) => Number(v.weightVal) > 0)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-20)
+        .map((v) => ({
+          label: v.date.slice(5),
+          y: round1(prefUnit === "lbs" ? toLbs(Number(v.weightVal), v.weightUnit || "lbs") : toKg(Number(v.weightVal), v.weightUnit || "lbs"))
+        }));
+      renderLineChartSVG("chart-weight", [{ name: `Weight (${prefUnit})`, color: "var(--accent)", points: weightPts }]);
 
-    // Sleep chart
-    const sleepPts = [...state.sleep]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(-20)
-      .map((s) => ({ label: s.date.slice(5), y: Number(s.hours) }));
-    renderLineChartSVG("chart-sleep", [{ name: "Hours Slept", color: "var(--info)", points: sleepPts }], { refLine: 7 });
-  }
+      // BP chart
+      const bpEntries = [...state.vitals]
+        .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
+        .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
+        .slice(-20);
+      renderLineChartSVG("chart-bp", [
+        { name: "Systolic", color: "var(--danger)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.sys) })) },
+        { name: "Diastolic", color: "var(--info)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.dia) })) }
+      ], { refLine: 120 });
 
-  function renderStrengthChart() {
-    const exName = document.getElementById("strength-chart-select").value;
-    const prefUnit = state.settings.defaultWeightUnit;
-    const target = exName.toLowerCase();
-
-    const ptsWeight = [];
-    const pts1RM = [];
-
-    [...state.workouts]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .forEach((w) => {
-        const match = (w.exercises || []).find((e) => e.name.toLowerCase() === target);
-        if (match && Number(match.weight) > 0) {
-          const wt = prefUnit === "lbs"
-            ? toLbs(Number(match.weight), match.unit || "lbs")
-            : toKg(Number(match.weight), match.unit || "lbs");
-          const { maxReps } = parseReps(match.reps, match.sets);
-          ptsWeight.push({ label: w.date.slice(5), y: round1(wt) });
-          pts1RM.push({ label: w.date.slice(5), y: round1(estimate1RM(wt, maxReps || 1)) });
-        }
-      });
-
-    renderLineChartSVG("chart-strength", [
-      { name: `Working Weight (${prefUnit})`, color: "var(--accent)", points: ptsWeight.slice(-20) },
-      { name: `Est. 1RM (${prefUnit})`, color: "var(--info)", points: pts1RM.slice(-20) }
-    ]);
+      // Sleep chart
+      const sleepPts = [...state.sleep]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-20)
+        .map((s) => ({ label: s.date.slice(5), y: Number(s.hours) }));
+      renderLineChartSVG("chart-sleep", [{ name: "Hours Slept", color: "var(--info)", points: sleepPts }], { refLine: 7 });
+    } catch (err) {
+      document.getElementById("trends-snapshot").innerHTML = `
+        <div class="alert-box danger" style="grid-column: 1 / -1;">
+          <div class="alert-title"><span>Trends Error</span></div>
+          <p class="alert-desc">${escapeHtml(err.message || String(err))}</p>
+        </div>
+      `;
+    }
   }
 
   // -------------------- TAB 6: HISTORY & EXCEL EXPORT --------------------
