@@ -714,6 +714,35 @@
   }
 
   // -------------------- TAB 2: VITALS LOGIC --------------------
+function getVitalsAverages(count = 7) {
+    const desc = getSortedVitalsDesc();
+    const bpList = desc.filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0).slice(0, count);
+    const wtList = desc.filter((v) => Number(v.weightVal) > 0).slice(0, count);
+    const prefUnit = state.settings.defaultWeightUnit || "lbs";
+
+    let bpAvg = null;
+    if (bpList.length) {
+      const sys = Math.round(bpList.reduce((s, v) => s + Number(v.sys), 0) / bpList.length);
+      const dia = Math.round(bpList.reduce((s, v) => s + Number(v.dia), 0) / bpList.length);
+      const pulseList = bpList.filter((v) => Number(v.pulse) > 0);
+      const pulse = pulseList.length
+        ? Math.round(pulseList.reduce((s, v) => s + Number(v.pulse), 0) / pulseList.length)
+        : null;
+      bpAvg = { sys, dia, pulse, count: bpList.length, cls: classifyBP(sys, dia) };
+    }
+
+    let weightAvg = null;
+    if (wtList.length) {
+      const sum = wtList.reduce((s, v) => {
+        const val = Number(v.weightVal);
+        return s + (prefUnit === "lbs" ? toLbs(val, v.weightUnit || "lbs") : toKg(val, v.weightUnit || "lbs"));
+      }, 0);
+      weightAvg = { val: round1(sum / wtList.length), unit: prefUnit, count: wtList.length };
+    }
+
+    return { bpAvg, weightAvg };
+  }
+  
   function renderLiveVitalsPreview() {
     const sys = document.getElementById("vitals-sys").value;
     const dia = document.getElementById("vitals-dia").value;
