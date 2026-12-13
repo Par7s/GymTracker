@@ -312,7 +312,7 @@
     }
   }
 
-  function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWaistCm) {
+function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWaistCm) {
     const p = state.profile;
     const age = Number(p.age) || 26;
     const heightCm = Number(p.heightCm) || 172;
@@ -328,6 +328,7 @@
 
     const bmi = heightM > 0 && weightKg > 0 ? weightKg / (heightM * heightM) : 0;
     const whtr = heightCm > 0 && waistCm > 0 ? waistCm / heightCm : 0;
+    const idealWaistCm = heightCm > 0 ? round1(heightCm * 0.49) : 0;
 
     // US Navy Body Fat %
     let bodyFatPct = null;
@@ -341,7 +342,11 @@
       }
     }
 
-    const leanMassLbs = bodyFatPct !== null && weightLbs > 0 ? round1(weightLbs * (1 - bodyFatPct / 100)) : null;
+    const leanMassKg = bodyFatPct !== null && weightKg > 0 ? round1(weightKg * (1 - bodyFatPct / 100)) : null;
+    const fatMassKg = leanMassKg !== null ? round1(weightKg - leanMassKg) : null;
+    const leanMassLbs = leanMassKg !== null ? round1(kgToLbs(leanMassKg)) : null;
+    const fatMassLbs = fatMassKg !== null ? round1(kgToLbs(fatMassKg)) : null;
+    const ffmi = leanMassKg !== null && heightM > 0 ? round1(leanMassKg / (heightM * heightM)) : null;
 
     // Mifflin-St Jeor BMR
     let bmr = 0;
@@ -351,33 +356,64 @@
     const activity = Number(p.activity) || 1.55;
     const tdee = bmr * activity;
 
-    let targetCal = tdee;
-    if (p.goal === "cut") targetCal = Math.max(1200, tdee - 450);
-    else if (p.goal === "recomp") targetCal = Math.max(1300, tdee - 150);
-    else if (p.goal === "bulk") targetCal = tdee + 250;
+    let calDelta = 0;
+    if (p.goal === "cut") calDelta = -450;
+    else if (p.goal === "recomp") calDelta = -150;
+    else if (p.goal === "bulk") calDelta = 250;
 
-    // Protein: ~1.8g/kg (up to 2.0g/kg for recomp/cut)
+    const minCal = p.sex === "female" ? 1200 : 1400;
+    const targetCal = tdee > 0 ? Math.max(minCal, Math.round(tdee + calDelta)) : 0;
+    const actualDelta = tdee > 0 ? Math.round(targetCal - tdee) : 0;
+    // ~7700 kcal per 1 kg body weight
+    const weeklyKg = Number(((actualDelta * 7) / 7700).toFixed(2));
+
+    // Healthy weight ranges in kg
+    const healthyMinKg = heightM > 0 ? round1(18.5 * heightM * heightM) : 0;
+    const healthyMaxKg = heightM > 0 ? round1(24.9 * heightM * heightM) : 0;
+    const asianMaxKg = heightM > 0 ? round1(22.9 * heightM * heightM) : 0;
+
+    // Macros: Protein (~1.8-2.0 g/kg, capped safely if BMI > 28), Fat (~25% kcal), Carbs (remainder)
     const proteinPerKg = p.goal === "recomp" || p.goal === "cut" ? 2.0 : 1.8;
-    const proteinG = Math.round(weightKg * proteinPerKg);
-    const waterL = round1(weightKg * 0.035);
+    const refWeightKg = bmi >= 28 && healthyMaxKg > 0 ? healthyMaxKg : weightKg;
+    const proteinG = Math.round(refWeightKg * proteinPerKg);
+    const proteinPerMeal = Math.round(proteinG / 4);
+    const fatG = targetCal > 0 ? Math.max(35, Math.round((targetCal * 0.25) / 9)) : 0;
+    const carbCals = Math.max(0, targetCal - proteinG * 4 - fatG * 9);
+    const carbG = Math.round(carbCals / 4);
+    const fiberG = targetCal > 0 ? Math.round((targetCal / 1000) * 14) : 0;
 
-    const healthyMinLbs = Math.round(kgToLbs(18.5 * heightM * heightM));
-    const healthyMaxLbs = Math.round(kgToLbs(24.9 * heightM * heightM));
+    const waterL = round1(weightKg * 0.035);
+    const gymWaterL = round1(waterL + 0.5);
 
     return {
       bmi: round1(bmi),
       whtr: whtr ? Number(whtr.toFixed(2)) : null,
+      idealWaistCm,
       bodyFatPct,
+      leanMassKg,
+      fatMassKg,
       leanMassLbs,
+      fatMassLbs,
+      ffmi,
       bmr: Math.round(bmr),
       tdee: Math.round(tdee),
-      targetCal: Math.round(targetCal),
+      targetCal,
+      calDelta: actualDelta,
+      weeklyKg,
       proteinG,
+      proteinPerMeal,
+      fatG,
+      carbG,
+      fiberG,
       waterL,
+      gymWaterL,
       weightKg: round1(weightKg),
       weightLbs: round1(weightLbs),
-      healthyMinLbs,
-      healthyMaxLbs
+      healthyMinKg,
+      healthyMaxKg,
+      asianMaxKg,
+      healthyMinLbs: Math.round(kgToLbs(healthyMinKg)),
+      healthyMaxLbs: Math.round(kgToLbs(healthyMaxKg))
     };
   }
 
@@ -769,6 +805,24 @@ function getVitalsAverages(count = 7) {
       return;
     }
 
+const { bpAvg, weightAvg } = getVitalsAverages(5);
+    if (bpAvg) {
+      alerts.push({
+        title: `BP Average (Last ${bpAvg.count}): ${bpAvg.sys}/${bpAvg.dia} mmHg`,
+        badge: bpAvg.cls ? bpAvg.cls.label : "Average",
+        tier: bpAvg.cls ? bpAvg.cls.tier : "info",
+        desc: bpAvg.pulse ? `Average pulse: ${bpAvg.pulse} bpm across your last ${bpAvg.count} BP logs.` : `Average across your last ${bpAvg.count} BP logs.`
+      });
+    }
+    if (weightAvg) {
+      alerts.push({
+        title: `Weight Average (Last ${weightAvg.count}): ${weightAvg.val} ${weightAvg.unit}`,
+        badge: "5-Log Avg",
+        tier: "info",
+        desc: "Smooths out daily water and food fluctuations."
+      });
+    }
+
     container.innerHTML = alerts.map((a) => `
       <div class="alert-box ${a.tier}">
         <div class="alert-title">
@@ -886,45 +940,136 @@ function getVitalsAverages(count = 7) {
     hint.textContent = `≈ ${ft}' ${inches}" (${(cm / 100).toFixed(2)} m)`;
   }
 
-  function renderProfileMetrics() {
+function renderProfileMetrics() {
     const stats = computeProfileStats();
     const body = classifyBodyStatus(stats);
-    const prefUnit = state.settings.defaultWeightUnit;
-    const healthyStr = prefUnit === "lbs"
-      ? `${stats.healthyMinLbs}–${stats.healthyMaxLbs} lbs`
-      : `${round1(lbsToKg(stats.healthyMinLbs))}–${round1(lbsToKg(stats.healthyMaxLbs))} kg`;
+    const isMale = state.profile.sex !== "female";
+
+    // Asian (PH DOH / WHO Asia-Pacific) vs Global BMI context
+    let bmiGlobalCat = "—";
+    let bmiAsianCat = "—";
+    if (stats.bmi > 0) {
+      if (stats.bmi < 18.5) {
+        bmiGlobalCat = "Underweight";
+        bmiAsianCat = "Underweight";
+      } else if (stats.bmi < 23.0) {
+        bmiGlobalCat = "Normal";
+        bmiAsianCat = "Normal";
+      } else if (stats.bmi < 25.0) {
+        bmiGlobalCat = "Normal";
+        bmiAsianCat = "Overweight (23–24.9)";
+      } else if (stats.bmi < 30.0) {
+        bmiGlobalCat = "Overweight";
+        bmiAsianCat = "Obese I (25–29.9)";
+      } else {
+        bmiGlobalCat = "Obese";
+        bmiAsianCat = "Obese II (>=30)";
+      }
+    }
+
+    // Body fat % category
+    let bfCat = "Add Waist & Neck (cm)";
+    if (stats.bodyFatPct !== null) {
+      const bf = stats.bodyFatPct;
+      if (isMale) {
+        bfCat = bf < 6 ? "Essential" : bf < 14 ? "Athletic" : bf < 18 ? "Fitness" : bf < 22 ? "Acceptable" : "Elevated Fat";
+      } else {
+        bfCat = bf < 14 ? "Essential" : bf < 21 ? "Athletic" : bf < 25 ? "Fitness" : bf < 30 ? "Acceptable" : "Elevated Fat";
+      }
+    }
+
+    // Delta from Asian max (22.9) and Global max (24.9) in kg
+    let wtRangeSub = `Asian optimal (18.5–22.9): ${stats.healthyMinKg}–${stats.asianMaxKg} kg`;
+    if (stats.weightKg > 0 && stats.asianMaxKg > 0) {
+      const diffAsian = round1(stats.weightKg - stats.asianMaxKg);
+      if (stats.weightKg < stats.healthyMinKg) {
+        wtRangeSub += ` • Now: ${stats.weightKg} kg (${round1(stats.healthyMinKg - stats.weightKg)} kg below)`;
+      } else if (diffAsian > 0) {
+        wtRangeSub += ` • Now: ${stats.weightKg} kg (+${diffAsian} kg above Asian 22.9)`;
+      } else {
+        wtRangeSub += ` • Now: ${stats.weightKg} kg (Inside both ranges)`;
+      }
+    }
+
+    const goalMap = {
+      cut: "Fat Loss",
+      recomp: "Body Recomp",
+      maintain: "Maintain",
+      bulk: "Lean Bulk"
+    };
+    const goalLabel = goalMap[state.profile.goal] || "Target";
+    const paceStr = stats.weeklyKg > 0 ? `+${stats.weeklyKg} kg/wk` : `${stats.weeklyKg} kg/wk`;
+    const asianWaistLimit = isMale ? 90 : 80;
+
+    // Check latest BP to personalize sodium note
+    const latestBP = getSortedVitalsDesc().find((v) => Number(v.sys) > 0 && Number(v.dia) > 0);
+    const bpInfo = latestBP ? classifyBP(Number(latestBP.sys), Number(latestBP.dia)) : null;
+    const sodiumNote = bpInfo && bpInfo.tier !== "good"
+      ? "BP elevated: aim <2,000 mg sodium/day"
+      : "General sodium limit: <2,300 mg/day";
+
+    const summaryBanner = body ? `
+      <div class="alert-box ${body.tier}" style="grid-column: 1 / -1;">
+        <div class="alert-title">
+          <span>Summary (${stats.weightKg} kg / ${stats.weightLbs} lbs)</span>
+          <span class="pill pill-${body.tier}">${escapeHtml(body.label)}</span>
+        </div>
+        <p class="alert-desc">${escapeHtml(body.note)}</p>
+      </div>
+    ` : "";
 
     const grid = document.getElementById("profile-metrics-grid");
     grid.innerHTML = `
+      ${summaryBanner}
       <div class="metric-tile">
-        <div class="metric-label">BMI</div>
+        <div class="metric-label">BMI (Global vs. Asian)</div>
         <div class="metric-val">${stats.bmi || "—"}</div>
-        <div class="metric-sub">${body ? escapeHtml(body.label) : "Enter height & weight"}</div>
+        <div class="metric-sub">Global: ${bmiGlobalCat} • PH/Asian: ${bmiAsianCat}</div>
       </div>
       <div class="metric-tile">
-        <div class="metric-label">Healthy Weight Range</div>
-        <div class="metric-val">${healthyStr}</div>
-        <div class="metric-sub">Based on BMI 18.5–24.9</div>
+        <div class="metric-label">Healthy Weight Range (kg)</div>
+        <div class="metric-val">${stats.healthyMinKg} – ${stats.healthyMaxKg} kg</div>
+        <div class="metric-sub">${escapeHtml(wtRangeSub)}</div>
       </div>
       <div class="metric-tile">
         <div class="metric-label">Waist-to-Height Ratio</div>
         <div class="metric-val">${stats.whtr ?? "—"}</div>
-        <div class="metric-sub">${stats.whtr ? (stats.whtr < 0.5 ? "Healthy (< 0.50)" : "Elevated (>= 0.50)") : "Add Waist (cm) above"}</div>
+        <div class="metric-sub">Ideal waist: &lt;${stats.idealWaistCm} cm (&lt;0.50) • PH/Asian: &lt;${asianWaistLimit} cm</div>
       </div>
       <div class="metric-tile">
         <div class="metric-label">Est. Body Fat % (Navy)</div>
         <div class="metric-val">${stats.bodyFatPct !== null ? stats.bodyFatPct + "%" : "—"}</div>
-        <div class="metric-sub">${stats.leanMassLbs ? `Lean Mass: ~${stats.leanMassLbs} lbs` : "Add Waist & Neck (cm)"}</div>
+        <div class="metric-sub">${escapeHtml(bfCat)} • Lifting zone: ${isMale ? "12–18%" : "20–26%"}</div>
       </div>
       <div class="metric-tile">
-        <div class="metric-label">BMR / Maintenance (TDEE)</div>
-        <div class="metric-val">${stats.bmr} / ${stats.tdee}</div>
-        <div class="metric-sub">kcal/day resting / total</div>
+        <div class="metric-label">Lean &amp; Fat Mass / FFMI</div>
+        <div class="metric-val">${stats.leanMassKg !== null ? `${stats.leanMassKg} kg lean` : "—"}</div>
+        <div class="metric-sub">${stats.leanMassKg !== null ? `Fat: ${stats.fatMassKg} kg (${stats.fatMassLbs} lbs) • FFMI: ${stats.ffmi}` : "Needs Waist & Neck (cm)"}</div>
       </div>
       <div class="metric-tile">
-        <div class="metric-label">Daily Goal Targets</div>
-        <div class="metric-val">${stats.targetCal} kcal</div>
-        <div class="metric-sub">Protein: ~${stats.proteinG}g • Water: ${stats.waterL}L</div>
+        <div class="metric-label">BMR &amp; Maintenance (TDEE)</div>
+        <div class="metric-val">${stats.bmr} / ${stats.tdee} kcal</div>
+        <div class="metric-sub">Resting burn / Daily maintenance</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Goal Calories (${goalLabel})</div>
+        <div class="metric-val">${stats.targetCal} kcal/day</div>
+        <div class="metric-sub">Delta: ${stats.calDelta >= 0 ? "+" : ""}${stats.calDelta} kcal • Pace: ${paceStr}</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Daily Macros (P / C / F)</div>
+        <div class="metric-val">${stats.proteinG}g / ${stats.carbG}g / ${stats.fatG}g</div>
+        <div class="metric-sub">Protein ~2g/kg • Fat ~25% • Carbs for gym</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Meal Protein &amp; Fiber</div>
+        <div class="metric-val">~${stats.proteinPerMeal}g × 4 meals</div>
+        <div class="metric-sub">Daily fiber target: ~${stats.fiberG}g/day</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Hydration &amp; Sodium</div>
+        <div class="metric-val">${stats.waterL} L/day</div>
+        <div class="metric-sub">Gym days: ~${stats.gymWaterL} L • ${escapeHtml(sodiumNote)}</div>
       </div>
     `;
   }
@@ -1189,6 +1334,16 @@ function getVitalsAverages(count = 7) {
     const sleepAvg = sleep7.length ? round1(sleep7.reduce((s, x) => s + Number(x.hours), 0) / sleep7.length) : null;
 
     document.getElementById("trends-snapshot").innerHTML = `
+      <div class="metric-tile">
+        <div class="metric-label">Weight Avg (Last ${weightAvg ? weightAvg.count : 0})</div>
+        <div class="metric-val">${weightAvg ? `${weightAvg.val} ${weightAvg.unit}` : "—"}</div>
+        <div class="metric-sub">Smooths daily water swings</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">BP Avg (Last ${bpAvg ? bpAvg.count : 0})</div>
+        <div class="metric-val">${bpAvg ? `${bpAvg.sys}/${bpAvg.dia}` : "—"}</div>
+        <div class="metric-sub">${bpAvg?.cls ? escapeHtml(bpAvg.cls.label) : "No BP logged"}</div>
+      </div>
       <div class="metric-tile">
         <div class="metric-label">Workouts (Last 7 Days)</div>
         <div class="metric-val">${workouts7d} sessions</div>
