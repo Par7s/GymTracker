@@ -750,7 +750,7 @@ function computeProfileStats(overrideWeightVal, overrideWeightUnit, overrideWais
   }
 
   // -------------------- TAB 2: VITALS LOGIC --------------------
-function getVitalsAverages(count = 7) {
+function getVitalsAverages(count = 5) {
     const desc = getSortedVitalsDesc();
     const bpList = desc.filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0).slice(0, count);
     const wtList = desc.filter((v) => Number(v.weightVal) > 0).slice(0, count);
@@ -805,7 +805,7 @@ function getVitalsAverages(count = 7) {
       return;
     }
 
-const { bpAvg, weightAvg } = getVitalsAverages(5);
+const { bpAvg, weightAvg } = getVitalsAverages(7);
     if (bpAvg) {
       alerts.push({
         title: `BP Average (Last ${bpAvg.count}): ${bpAvg.sys}/${bpAvg.dia} mmHg`,
@@ -817,7 +817,7 @@ const { bpAvg, weightAvg } = getVitalsAverages(5);
     if (weightAvg) {
       alerts.push({
         title: `Weight Average (Last ${weightAvg.count}): ${weightAvg.val} ${weightAvg.unit}`,
-        badge: "5-Log Avg",
+        badge: `${weightAvg.count}-Log Avg`,
         tier: "info",
         desc: "Smooths out daily water and food fluctuations."
       });
