@@ -1707,15 +1707,28 @@
       saveState();
     });
     exList.addEventListener("click", (e) => {
-      const idx = Number(e.target.dataset.idx);
-      if (!Number.isInteger(idx) || !state.draftWorkout.exercises[idx]) return;
-      if (e.target.dataset.action === "remove") {
-        state.draftWorkout.exercises.splice(idx, 1);
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const idx = Number(btn.dataset.idx);
+      const list = state.draftWorkout.exercises;
+      if (!Number.isInteger(idx) || !list[idx]) return;
+
+      const action = btn.dataset.action;
+      if (action === "up" && idx > 0) {
+        [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
         saveState();
         renderExerciseCards();
-      } else if (e.target.classList.contains("ex-unit")) {
-        const cur = state.draftWorkout.exercises[idx].unit || "lbs";
-        state.draftWorkout.exercises[idx].unit = cur === "lbs" ? "kg" : "lbs";
+      } else if (action === "down" && idx < list.length - 1) {
+        [list[idx], list[idx + 1]] = [list[idx + 1], list[idx]];
+        saveState();
+        renderExerciseCards();
+      } else if (action === "remove") {
+        list.splice(idx, 1);
+        saveState();
+        renderExerciseCards();
+      } else if (btn.classList.contains("ex-unit")) {
+        const cur = list[idx].unit || "lbs";
+        list[idx].unit = cur === "lbs" ? "kg" : "lbs";
         saveState();
         renderExerciseCards();
       }
