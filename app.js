@@ -13,6 +13,14 @@
     "Lateral Raise"
   ];
 
+  const SLEEP_QUALITY_LABELS = {
+    1: "1 — Terrible: barely rested, frequent wake-ups.",
+    2: "2 — Poor: restless, light sleep, tired on waking.",
+    3: "3 — Average: woke up groggy or had brief wake-ups.",
+    4: "4 — Good: solid sleep, minor morning stiffness only.",
+    5: "5 — Deep & Restorative: fell asleep easily, woke refreshed."
+  };
+
   // -------------------- Utilities --------------------
   function getLocalDateISO(date = new Date()) {
     const y = date.getFullYear();
@@ -46,7 +54,6 @@
   function toLbs(val, unit = "lbs") { return unit === "lbs" ? val : kgToLbs(val); }
   function round1(n) { return Math.round(n * 10) / 10; }
 
-  // Supports both single rep count ("10") and per-set list ("10,9,8" or "10/9/8")
   function parseReps(repsStr, setsCount) {
     const sets = Math.max(1, parseInt(setsCount, 10) || 1);
     const cleaned = String(repsStr ?? "").trim();
@@ -72,12 +79,22 @@
     return weight * (1 + reps / 30);
   }
 
+  function getMuscleGroup(name) {
+    const n = String(name || "").toLowerCase();
+    if (/bench|chest|dip|fly|pushup|push-up|pec/.test(n)) return "Chest";
+    if (/lat|row|pull|chin|deadlift|face pull|shrug|back/.test(n)) return "Back";
+    if (/lateral|overhead|shoulder|ohp|arnold|delt/.test(n)) return "Shoulders";
+    if (/curl|pushdown|tricep|bicep|skull|extension/.test(n)) return "Arms";
+    if (/squat|leg|rdl|romanian|lunge|calf|hamstring|quad|thrust/.test(n)) return "Legs";
+    return "Other";
+  }
+
   function showToast(msg) {
     const el = document.getElementById("toast");
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 3000);
   }
 
   // -------------------- State Management --------------------
@@ -87,7 +104,8 @@
       weight: "",
       unit,
       sets: 3,
-      reps: "10"
+      reps: "10",
+      done: false
     }));
   }
 
@@ -117,7 +135,9 @@
         notes: "",
         exercises: makeDefaultDraft("lbs")
       },
+      templates: [],
       workouts: [],
+      cardio: [],
       vitals: [],
       sleep: []
     };
@@ -136,10 +156,12 @@
           ...base.draftWorkout,
           ...(parsed.draftWorkout || {}),
           exercises: Array.isArray(parsed.draftWorkout?.exercises) && parsed.draftWorkout.exercises.length
-            ? parsed.draftWorkout.exercises
+            ? parsed.draftWorkout.exercises.map((ex) => ({ done: false, ...ex }))
             : base.draftWorkout.exercises
         },
+        templates: Array.isArray(parsed.templates) ? parsed.templates : [],
         workouts: Array.isArray(parsed.workouts) ? parsed.workouts : [],
+        cardio: Array.isArray(parsed.cardio) ? parsed.cardio : [],
         vitals: Array.isArray(parsed.vitals) ? parsed.vitals : [],
         sleep: Array.isArray(parsed.sleep) ? parsed.sleep : []
       };
@@ -149,11 +171,15 @@
   }
 
   let state = loadState();
+  let activeTab = "gym";
   let editingWorkoutId = null;
+  let editingCardioId = null;
   let editingVitalsId = null;
   let editingSleepId = null;
+  let cardioMode = "steady";
   let historyFilter = "all";
   let sleepQualitySelection = 3;
+  let profileFormOpen = false;
 
   function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -217,26 +243,53 @@
     document.getElementById("btn-install").classList.remove("hidden");
   });
 
-  // -------------------- Rest Timer --------------------
+  // -------------------- Rest Timer (Gym-only unless running + Vibrate) --------------------
   let timerEndAt = 0;
   let timerInterval = null;
+  let sharedAudioCtx = null;
 
-  function playBeep() {
+  function unlockAudio() {
     try {
-      if (navigator.vibrate) navigator.vibrate([180, 90, 180]);
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.value = 880;
-      gain.gain.value = 0.08;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      setTimeout(() => { osc.stop(); ctx.close(); }, 250);
-    } catch { /* ignore audio restrictions */ }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AC();
+      if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
+    } catch { /* ignore */ }
+  }
+
+  function notifyTimerDone() {
+    try {
+      if (navigator.vibrate) {
+        navigator.vibrate([350, 120, 350, 120, 450]);
+      }
+      if (sharedAudioCtx) {
+        if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
+        const now = sharedAudioCtx.currentTime;
+        [0, 0.28].forEach((offset) => {
+          const osc = sharedAudioCtx.createOscillator();
+          const gain = sharedAudioCtx.createGain();
+          osc.frequency.value = 880;
+          gain.gain.value = 0.09;
+          osc.connect(gain);
+          gain.connect(sharedAudioCtx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.18);
+        });
+      }
+    } catch { /* ignore audio errors */ }
+
+    const bar = document.getElementById("timer-bar");
+    bar.classList.add("timer-done");
+    setTimeout(() => bar.classList.remove("timer-done"), 2000);
+  }
+
+  function updateTimerVisibility() {
+    const isRunning = timerEndAt > 0;
+    document.getElementById("timer-bar").classList.toggle("hidden", activeTab !== "gym" && !isRunning);
   }
 
   function updateTimerDisplay() {
+    if (!timerEndAt) return;
     const remMs = Math.max(0, timerEndAt - Date.now());
     const sec = Math.ceil(remMs / 1000);
     const m = String(Math.floor(sec / 60)).padStart(2, "0");
@@ -248,9 +301,12 @@
   }
 
   function startTimer(seconds) {
+    unlockAudio();
+    if (navigator.vibrate) navigator.vibrate(25);
     timerEndAt = Date.now() + seconds * 1000;
     clearInterval(timerInterval);
     document.getElementById("btn-timer-stop").classList.remove("hidden");
+    updateTimerVisibility();
     updateTimerDisplay();
     timerInterval = setInterval(updateTimerDisplay, 250);
   }
@@ -261,23 +317,33 @@
     timerEndAt = 0;
     document.getElementById("timer-display").textContent = "00:00";
     document.getElementById("btn-timer-stop").classList.add("hidden");
+    updateTimerVisibility();
     if (finished) {
-      playBeep();
+      notifyTimerDone();
       showToast("Rest complete! Next set.");
     }
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && timerEndAt > 0) {
+      updateTimerDisplay();
+    }
+  });
+
   // -------------------- Navigation --------------------
   function switchTab(tabName) {
+    activeTab = tabName;
     document.querySelectorAll(".tab-panel").forEach((p) => {
       p.classList.toggle("active", p.id === `tab-${tabName}`);
     });
     document.querySelectorAll(".nav-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tabName);
     });
+    updateTimerVisibility();
+    if (tabName === "cardio") renderCardioTab();
     if (tabName === "trends") renderTrends();
     if (tabName === "export") renderHistory();
-    if (tabName === "profile") renderProfileMetrics();
+    if (tabName === "profile") renderProfileTab();
     if (tabName === "vitals") renderVitalsTab();
     if (tabName === "sleep") renderSleepTab();
   }
@@ -291,6 +357,10 @@
 
   function getSortedSleepDesc() {
     return [...state.sleep].sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  function getSortedCardioDesc() {
+    return [...state.cardio].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
   }
 
   function getSortedWorkoutsDesc() {
@@ -329,7 +399,6 @@
     const whtr = heightCm > 0 && waistCm > 0 ? waistCm / heightCm : 0;
     const idealWaistCm = heightCm > 0 ? round1(heightCm * 0.49) : 0;
 
-    // US Navy Body Fat %
     let bodyFatPct = null;
     if (heightCm > 0 && waistCm > 0 && neckCm > 0) {
       if (p.sex === "male" && waistCm > neckCm) {
@@ -342,12 +411,7 @@
     }
 
     const leanMassKg = bodyFatPct !== null && weightKg > 0 ? round1(weightKg * (1 - bodyFatPct / 100)) : null;
-    const fatMassKg = leanMassKg !== null ? round1(weightKg - leanMassKg) : null;
-    const leanMassLbs = leanMassKg !== null ? round1(kgToLbs(leanMassKg)) : null;
-    const fatMassLbs = fatMassKg !== null ? round1(kgToLbs(fatMassKg)) : null;
-    const ffmi = leanMassKg !== null && heightM > 0 ? round1(leanMassKg / (heightM * heightM)) : null;
 
-    // Mifflin-St Jeor BMR
     let bmr = 0;
     if (weightKg > 0 && heightCm > 0) {
       bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + (p.sex === "female" ? -161 : 5);
@@ -362,26 +426,17 @@
 
     const minCal = p.sex === "female" ? 1200 : 1400;
     const targetCal = tdee > 0 ? Math.max(minCal, Math.round(tdee + calDelta)) : 0;
-    const actualDelta = tdee > 0 ? Math.round(targetCal - tdee) : 0;
-    const weeklyKg = Number(((actualDelta * 7) / 7700).toFixed(2));
 
-    // Healthy weight ranges in kg
     const healthyMinKg = heightM > 0 ? round1(18.5 * heightM * heightM) : 0;
     const healthyMaxKg = heightM > 0 ? round1(24.9 * heightM * heightM) : 0;
     const asianMaxKg = heightM > 0 ? round1(22.9 * heightM * heightM) : 0;
 
-    // Macros
     const proteinPerKg = p.goal === "recomp" || p.goal === "cut" ? 2.0 : 1.8;
     const refWeightKg = bmi >= 28 && healthyMaxKg > 0 ? healthyMaxKg : weightKg;
     const proteinG = Math.round(refWeightKg * proteinPerKg);
-    const proteinPerMeal = Math.round(proteinG / 4);
-    const fatG = targetCal > 0 ? Math.max(35, Math.round((targetCal * 0.25) / 9)) : 0;
-    const carbCals = Math.max(0, targetCal - proteinG * 4 - fatG * 9);
-    const carbG = Math.round(carbCals / 4);
-    const fiberG = targetCal > 0 ? Math.round((targetCal / 1000) * 14) : 0;
-
     const waterL = round1(weightKg * 0.035);
-    const gymWaterL = round1(waterL + 0.5);
+
+    const estMaxHR = Math.round(208 - 0.7 * age);
 
     return {
       bmi: round1(bmi),
@@ -389,29 +444,17 @@
       idealWaistCm,
       bodyFatPct,
       leanMassKg,
-      fatMassKg,
-      leanMassLbs,
-      fatMassLbs,
-      ffmi,
       bmr: Math.round(bmr),
       tdee: Math.round(tdee),
       targetCal,
-      calDelta: actualDelta,
-      weeklyKg,
       proteinG,
-      proteinPerMeal,
-      fatG,
-      carbG,
-      fiberG,
       waterL,
-      gymWaterL,
       weightKg: round1(weightKg),
       weightLbs: round1(weightLbs),
       healthyMinKg,
       healthyMaxKg,
       asianMaxKg,
-      healthyMinLbs: Math.round(kgToLbs(healthyMinKg)),
-      healthyMaxLbs: Math.round(kgToLbs(healthyMaxKg))
+      estMaxHR
     };
   }
 
@@ -422,35 +465,35 @@
       return {
         label: "Severe BP Elevation",
         tier: "danger",
-        note: "Very high reading (>180/120). Rest 5 mins and re-check. Seek urgent medical care if you have chest pain, severe headache, or shortness of breath."
+        note: "Very high reading (>180/120). Rest 5 mins and re-check. Seek urgent care if you have chest pain, severe headache, or shortness of breath."
       };
     }
     if (sys < 90 || dia < 60) {
       return {
         label: "Low BP (Hypotension)",
         tier: "warn",
-        note: "Below 90/60 mmHg. If you feel dizzy or lightheaded, hydrate, add electrolytes, and stand up slowly."
+        note: "Below 90/60 mmHg. If dizzy or lightheaded, hydrate, add electrolytes, and stand up slowly."
       };
     }
     if (sys >= 140 || dia >= 90) {
       return {
-        label: "Hypertension Range (>=140/90)",
+        label: "Hypertension (>=140/90)",
         tier: "danger",
-        note: "Meets the Philippine clinic hypertension cutoff (>=140/90). Track seated resting readings over several days and consult a doctor if persistent."
+        note: "Philippine clinic hypertension range (>=140/90). Track seated resting readings over several days and consult a doctor if persistent."
       };
     }
     if (sys >= 135 || dia >= 85) {
       return {
         label: "High Home BP (>=135/85)",
         tier: "warn",
-        note: "Meets the PSH / Asian Home BP hypertension threshold (>=135/85). Monitor morning & evening averages and tighten sleep, sodium, and cardio."
+        note: "Meets the PSH / Asian Home BP threshold (>=135/85). Monitor 7-day averages and tighten sleep, sodium, and cardio."
       };
     }
     if (sys >= 120 || dia >= 80) {
       return {
-        label: "Borderline BP (120–134 / 80–84)",
+        label: "Borderline BP (120–134/80–84)",
         tier: "warn",
-        note: "Philippine Borderline range (above ideal <120/80). Good early reminder to watch salt, stress, caffeine, and sleep."
+        note: "Philippine Borderline range (above ideal <120/80). Early nudge to watch salt, stress, caffeine, and sleep."
       };
     }
     return {
@@ -472,7 +515,7 @@
       return {
         label: "Underweight (BMI < 18.5)",
         tier: "warn",
-        note: "Consider a slight calorie surplus (+250 kcal) and progressive strength training to build lean mass."
+        note: "Consider a slight calorie surplus (+250 kcal) and progressive strength training."
       };
     }
     if (bmi >= 18.5 && bmi < 25) {
@@ -480,20 +523,20 @@
         return {
           label: "Skinny-Fat Risk (Normal BMI, Elevated Waist/BF%)",
           tier: "warn",
-          note: "Your scale weight is normal, but central fat / body-fat % is elevated. Best fix: body recomp (high protein, progressive lifting, mild -150 kcal deficit)."
+          note: "Scale weight is normal, but central fat / body-fat % is elevated. Best fix: body recomp (high protein, progressive lifting, -150 kcal)."
         };
       }
       if (bmi >= 23 && (!whtr || whtr >= 0.48)) {
         return {
           label: "PH/Asian Overweight Borderline (BMI 23–24.9)",
           tier: "info",
-          note: "Normal globally, but inside the Asian/PH 23–24.9 at-risk zone. Track waist weekly to confirm muscle gain vs. fat gain."
+          note: "Normal globally, but inside the Asian/PH 23–24.9 at-risk zone. Track waist to confirm muscle vs. fat."
         };
       }
       return {
         label: "Healthy Body Composition",
         tier: "good",
-        note: whtr ? `BMI (${bmi}) and Waist-to-Height (${whtr}) are both in healthy ranges.` : `BMI (${bmi}) is healthy. Add Waist & Neck in Profile for body-fat detection.`
+        note: whtr ? `BMI (${bmi}) and Waist-to-Height (${whtr}) are both healthy.` : `BMI (${bmi}) is healthy. Add Waist & Neck in Profile for body-fat detection.`
       };
     }
     if (bmi >= 25 && bmi < 30) {
@@ -501,21 +544,19 @@
         return {
           label: "Muscular / Dense Frame",
           tier: "good",
-          note: `BMI (${bmi}) is slightly above 25, but your Waist-to-Height (${whtr}) is lean (<0.49). Likely solid muscle mass!`
+          note: `BMI (${bmi}) is slightly above 25, but your Waist-to-Height (${whtr}) is lean (<0.49).`
         };
       }
       return {
         label: "Overweight / Asian Obese I (BMI 25–29.9)",
         tier: "warn",
-        note: whtr && whtr >= 0.52
-          ? `Waist-to-Height (${whtr}) indicates elevated abdominal fat. Keep lifting heavy, hit protein, and run a steady deficit.`
-          : "Moderate overweight range. Focus on waist reduction rather than scale drops alone."
+        note: "Focus on waist reduction via lifting, protein, daily steps, and mild calorie deficit."
       };
     }
     return {
       label: "Obese Range (BMI >= 30)",
       tier: "danger",
-      note: "Higher metabolic and blood-pressure strain. Prioritize daily steps, protein, resistance training, and sustainable calorie reduction."
+      note: "Higher metabolic and BP strain. Prioritize daily steps, protein, strength training, and sustainable deficit."
     };
   }
 
@@ -536,16 +577,16 @@
       if (pulse > 100) {
         warnings.push({
           title: `Elevated Resting Pulse (${pulse} bpm)`,
-          badge: "Tachycardia Range",
+          badge: "High HR",
           tier: "warn",
-          desc: "Resting heart rate >100 bpm. Can be caused by dehydration, caffeine, poor sleep, or recent workout."
+          desc: "Resting HR >100 bpm. Can be caused by dehydration, caffeine, poor sleep, or recent workout."
         });
       } else if (pulse < 48) {
         warnings.push({
           title: `Low Pulse (${pulse} bpm)`,
           badge: "Low HR",
           tier: "info",
-          desc: "Normal if you do heavy endurance training; otherwise monitor for fatigue or dizziness."
+          desc: "Common if well-conditioned; monitor if paired with dizziness or fatigue."
         });
       }
     }
@@ -570,7 +611,7 @@
         title: "Sleep-BP Connection",
         badge: `${recentSleep.hours}h Slept`,
         tier: "info",
-        desc: "You logged under 6 hours of sleep for this date—sleep loss commonly bumps systolic BP up temporarily."
+        desc: "Under 6 hours of sleep logged for this date—sleep loss commonly pushes BP up temporarily."
       });
     }
 
@@ -580,8 +621,15 @@
   function getVitalsAverages(count = 7) {
     const desc = getSortedVitalsDesc();
     const bpList = desc.filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0).slice(0, count);
-    const wtList = desc.filter((v) => Number(v.weightVal) > 0).slice(0, count);
+    const wtAll = desc.filter((v) => Number(v.weightVal) > 0);
+    const wtList = wtAll.slice(0, count);
+    const prevWtList = wtAll.slice(count, count * 2);
     const prefUnit = state.settings.defaultWeightUnit || "lbs";
+
+    const normWt = (v) => {
+      const val = Number(v.weightVal);
+      return prefUnit === "lbs" ? toLbs(val, v.weightUnit || "lbs") : toKg(val, v.weightUnit || "lbs");
+    };
 
     let bpAvg = null;
     if (bpList.length) {
@@ -596,14 +644,81 @@
 
     let weightAvg = null;
     if (wtList.length) {
-      const sum = wtList.reduce((s, v) => {
-        const val = Number(v.weightVal);
-        return s + (prefUnit === "lbs" ? toLbs(val, v.weightUnit || "lbs") : toKg(val, v.weightUnit || "lbs"));
-      }, 0);
-      weightAvg = { val: round1(sum / wtList.length), unit: prefUnit, count: wtList.length };
+      const avg = round1(wtList.reduce((s, v) => s + normWt(v), 0) / wtList.length);
+      let deltaPrev = null;
+      if (prevWtList.length >= Math.min(3, count)) {
+        const prevAvg = prevWtList.reduce((s, v) => s + normWt(v), 0) / prevWtList.length;
+        deltaPrev = round1(avg - prevAvg);
+      }
+      weightAvg = { val: avg, unit: prefUnit, count: wtList.length, deltaPrev };
     }
 
     return { bpAvg, weightAvg };
+  }
+
+  function classifyCardioHR(peakHR, recHR) {
+    const peak = Number(peakHR) || 0;
+    const rec = Number(recHR) || 0;
+    const stats = computeProfileStats();
+    const maxHR = stats.estMaxHR || 190;
+    const alerts = [];
+
+    if (peak > 0) {
+      const pct = Math.round((peak / maxHR) * 100);
+      let zone = "Light / Warm-up";
+      let tier = "info";
+      if (pct >= 98) { zone = "Near/Above Est. Max HR"; tier = "warn"; }
+      else if (pct >= 80) { zone = "Vigorous / HIIT Zone"; tier = "good"; }
+      else if (pct >= 65) { zone = "Aerobic / Zone 2"; tier = "good"; }
+      alerts.push({
+        title: `Peak HR: ${peak} bpm (${pct}% of Est. Max ${maxHR})`,
+        badge: zone,
+        tier,
+        desc: pct >= 98 ? "Very high heart rate near your age-estimated ceiling—make sure breathing and recovery feel controlled." : "Healthy cardiovascular training zone."
+      });
+    }
+
+    if (peak > 0 && rec > 0) {
+      const drop = peak - rec;
+      if (drop < 0) {
+        alerts.push({
+          title: "Check HR Inputs",
+          badge: "Invalid Drop",
+          tier: "warn",
+          desc: "2-Min HR is higher than Peak HR. Enter the highest HR during exercise and the lower HR 2 minutes after stopping."
+        });
+      } else if (peak < 115) {
+        alerts.push({
+          title: `2-Min Drop: ${drop} bpm`,
+          badge: "Mild Exertion",
+          tier: "info",
+          desc: "Peak HR stayed below 115 bpm (light walk), so a smaller drop is completely normal."
+        });
+      } else if (drop >= 43) {
+        alerts.push({
+          title: `2-Min HR Recovery: ${drop} bpm drop`,
+          badge: "Strong / Fit",
+          tier: "good",
+          desc: `Dropped from ${peak} → ${rec} bpm in 2 mins (≥43 bpm). Excellent cardiovascular rebound.`
+        });
+      } else if (drop >= 22) {
+        alerts.push({
+          title: `2-Min HR Recovery: ${drop} bpm drop`,
+          badge: "Good / Normal",
+          tier: "good",
+          desc: `Dropped from ${peak} → ${rec} bpm in 2 mins (22–42 bpm normal healthy range).`
+        });
+      } else {
+        alerts.push({
+          title: `2-Min HR Recovery: ${drop} bpm drop`,
+          badge: "Slow (<22 bpm)",
+          tier: "warn",
+          desc: `Dropped ${drop} bpm in 2 mins (below the 22 bpm benchmark). Can reflect fatigue, dehydration, poor sleep, or deconditioning—keep building Zone 2 cardio and monitor.`
+        });
+      }
+    }
+
+    return alerts;
   }
 
   // -------------------- TAB 1: GYM LOGIC --------------------
@@ -618,24 +733,84 @@
     return null;
   }
 
+  function computeExercisePRs() {
+    const prs = {};
+    const prefUnit = state.settings.defaultWeightUnit || "lbs";
+    [...state.workouts]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .forEach((w) => {
+        (w.exercises || []).forEach((ex) => {
+          const wt = Number(ex.weight) || 0;
+          if (wt <= 0) return;
+          const unit = ex.unit || "lbs";
+          const normWt = prefUnit === "lbs" ? toLbs(wt, unit) : toKg(wt, unit);
+          const { maxReps } = parseReps(ex.reps, ex.sets);
+          const est1rm = estimate1RM(normWt, maxReps || 1);
+          const key = ex.name.trim().toLowerCase();
+
+          if (!prs[key]) {
+            prs[key] = {
+              name: ex.name.trim(),
+              bestWeight: round1(normWt),
+              bestWeightDate: w.date,
+              best1RM: round1(est1rm),
+              best1RMDate: w.date,
+              unit: prefUnit
+            };
+          } else {
+            if (round1(normWt) >= prs[key].bestWeight) {
+              prs[key].bestWeight = round1(normWt);
+              prs[key].bestWeightDate = w.date;
+            }
+            if (round1(est1rm) >= prs[key].best1RM) {
+              prs[key].best1RM = round1(est1rm);
+              prs[key].best1RMDate = w.date;
+            }
+          }
+        });
+      });
+    return prs;
+  }
+
   function renderSessionCopySelect() {
     const sel = document.getElementById("session-copy-select");
+    sel.innerHTML = `<option value="">-- Pick a template or past session --</option>`;
+
+    if (state.templates.length) {
+      const grpT = document.createElement("optgroup");
+      grpT.label = "Pinned Templates";
+      state.templates.forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = `tpl:${t.id}`;
+        opt.textContent = `${t.name} (${t.exercises.length} ex)`;
+        grpT.appendChild(opt);
+      });
+      sel.appendChild(grpT);
+    }
+
     const workouts = getSortedWorkoutsDesc();
-    sel.innerHTML = `<option value="">-- Pick a past session to copy --</option>`;
-    workouts.forEach((w) => {
-      const label = w.title ? `${w.date} — ${w.title} (${w.exercises.length} ex)` : `${w.date} — ${w.exercises.length} exercises`;
-      const opt = document.createElement("option");
-      opt.value = w.id;
-      opt.textContent = label;
-      sel.appendChild(opt);
-    });
+    if (workouts.length) {
+      const grpW = document.createElement("optgroup");
+      grpW.label = "Past Sessions";
+      workouts.forEach((w) => {
+        const opt = document.createElement("option");
+        opt.value = `wrk:${w.id}`;
+        opt.textContent = w.title
+          ? `${w.date} — ${w.title} (${w.exercises.length} ex)`
+          : `${w.date} — ${w.exercises.length} exercises`;
+        grpW.appendChild(opt);
+      });
+      sel.appendChild(grpW);
+    }
+
+    document.getElementById("btn-delete-template").classList.add("hidden");
   }
 
   function renderExerciseCards() {
     const container = document.getElementById("exercise-cards");
     const exercises = state.draftWorkout.exercises;
     if (!exercises.length) {
-      container.innerHTML = `<p class="hint-text">No exercises in this session yet. Add one below or load a past session.</p>`;
+      container.innerHTML = `<p class="hint-text">No exercises in this session yet. Add one below or load a template/past session.</p>`;
       return;
     }
 
@@ -644,38 +819,45 @@
       const lastText = last
         ? `Last (${last.date}): ${last.weight || 0} ${last.unit || "lbs"} × ${last.sets}×${last.reps}`
         : "No previous log yet";
+      const unit = ex.unit || "lbs";
+      const stepAmt = unit === "kg" ? 2.5 : 5;
 
       return `
-        <div class="ex-card" data-idx="${idx}">
+        <div class="ex-card ${ex.done ? "is-done" : ""}" data-idx="${idx}">
           <div class="ex-top">
             <div>
               <div class="ex-name">${escapeHtml(ex.name)}</div>
               <div class="ex-last">${escapeHtml(lastText)}</div>
             </div>
             <div class="ex-actions">
-              <button type="button" class="ex-move" data-action="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="Move up" aria-label="Move up">&uarr;</button>
-              <button type="button" class="ex-move" data-action="down" data-idx="${idx}" ${idx === exercises.length - 1 ? "disabled" : ""} title="Move down" aria-label="Move down">&darr;</button>
-              <button type="button" class="ex-remove" data-action="remove" data-idx="${idx}" title="Remove exercise" aria-label="Remove exercise">&times;</button>
+              <button type="button" class="ex-btn done-btn ${ex.done ? "active" : ""}" data-action="done" data-idx="${idx}" title="Mark exercise done">&#10003;</button>
+              <button type="button" class="ex-btn" data-action="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="Move up">&uarr;</button>
+              <button type="button" class="ex-btn" data-action="down" data-idx="${idx}" ${idx === exercises.length - 1 ? "disabled" : ""} title="Move down">&darr;</button>
+              <button type="button" class="ex-btn remove-btn" data-action="remove" data-idx="${idx}" title="Remove exercise">&times;</button>
             </div>
           </div>
-            <button type="button" class="ex-remove" data-action="remove" data-idx="${idx}" title="Remove exercise">&times;</button>
-          </div>
-          <div class="ex-inputs">
+
+          <div class="ex-body">
             <label class="field">
-              <span>Weight</span>
-              <div class="input-unit-wrap">
-                <input type="number" inputmode="decimal" step="0.5" class="input ex-weight" data-idx="${idx}" value="${escapeHtml(ex.weight)}" placeholder="0" />
-                <button type="button" class="unit-toggle ex-unit" data-idx="${idx}">${escapeHtml(ex.unit || "lbs")}</button>
+              <span>Weight (${escapeHtml(unit)})</span>
+              <div class="weight-stepper-row">
+                <button type="button" class="step-btn" data-action="step-wt" data-delta="-${stepAmt}" data-idx="${idx}">-${stepAmt}</button>
+                <input type="number" inputmode="decimal" step="0.5" class="input text-center ex-weight" data-idx="${idx}" value="${escapeHtml(ex.weight)}" placeholder="0" />
+                <button type="button" class="step-btn" data-action="step-wt" data-delta="${stepAmt}" data-idx="${idx}">+${stepAmt}</button>
+                <button type="button" class="unit-toggle ex-unit" data-idx="${idx}">${escapeHtml(unit)}</button>
               </div>
             </label>
-            <label class="field">
-              <span>Sets</span>
-              <input type="number" inputmode="numeric" min="1" class="input ex-sets" data-idx="${idx}" value="${escapeHtml(ex.sets)}" placeholder="3" />
-            </label>
-            <label class="field">
-              <span>Reps</span>
-              <input type="text" class="input ex-reps" data-idx="${idx}" value="${escapeHtml(ex.reps)}" placeholder="10 or 10,9,8" />
-            </label>
+
+            <div class="ex-sets-reps">
+              <label class="field">
+                <span>Sets</span>
+                <input type="number" inputmode="numeric" min="1" class="input ex-sets" data-idx="${idx}" value="${escapeHtml(ex.sets)}" placeholder="3" />
+              </label>
+              <label class="field">
+                <span>Reps</span>
+                <input type="text" class="input ex-reps" data-idx="${idx}" value="${escapeHtml(ex.reps)}" placeholder="10 or 10,9,8" />
+              </label>
+            </div>
           </div>
         </div>
       `;
@@ -699,7 +881,8 @@
       weight: last ? last.weight : "",
       unit: last ? last.unit : state.settings.defaultWeightUnit,
       sets: last ? last.sets : 3,
-      reps: last ? last.reps : "10"
+      reps: last ? last.reps : "10",
+      done: false
     });
     saveState();
     renderExerciseCards();
@@ -718,7 +901,8 @@
         weight: ex.weight,
         unit: ex.unit || state.settings.defaultWeightUnit,
         sets: ex.sets,
-        reps: ex.reps
+        reps: ex.reps,
+        done: false
       }))
     };
     document.getElementById("editing-workout-badge").classList.toggle("hidden", !editMode);
@@ -739,13 +923,31 @@
       return;
     }
 
-    const cleanExercises = state.draftWorkout.exercises.map((ex) => ({
-      name: ex.name.trim(),
-      weight: ex.weight === "" ? 0 : Number(ex.weight),
-      unit: ex.unit || state.settings.defaultWeightUnit,
-      sets: Math.max(1, parseInt(ex.sets, 10) || 1),
-      reps: String(ex.reps || "0").trim()
-    }));
+    const oldPRs = editingWorkoutId ? {} : computeExercisePRs();
+    const prefUnit = state.settings.defaultWeightUnit || "lbs";
+    const newPRNames = [];
+
+    const cleanExercises = state.draftWorkout.exercises.map((ex) => {
+      const wt = ex.weight === "" ? 0 : Number(ex.weight);
+      const unit = ex.unit || prefUnit;
+      if (!editingWorkoutId && wt > 0) {
+        const key = ex.name.trim().toLowerCase();
+        const normWt = round1(prefUnit === "lbs" ? toLbs(wt, unit) : toKg(wt, unit));
+        const { maxReps } = parseReps(ex.reps, ex.sets);
+        const est1rm = round1(estimate1RM(normWt, maxReps || 1));
+        const prev = oldPRs[key];
+        if (prev && (normWt > prev.bestWeight || est1rm > prev.best1RM)) {
+          newPRNames.push(ex.name.trim());
+        }
+      }
+      return {
+        name: ex.name.trim(),
+        weight: wt,
+        unit,
+        sets: Math.max(1, parseInt(ex.sets, 10) || 1),
+        reps: String(ex.reps || "0").trim()
+      };
+    });
 
     if (editingWorkoutId) {
       const idx = state.workouts.findIndex((w) => w.id === editingWorkoutId);
@@ -772,16 +974,173 @@
         exercises: cleanExercises,
         createdAt: Date.now()
       });
-      showToast("Workout saved to history!");
+      if (newPRNames.length) {
+        showToast(`Saved! NEW PR on ${newPRNames.slice(0, 2).join(", ")}!`);
+      } else {
+        showToast("Workout saved to history!");
+      }
     }
 
     state.draftWorkout.date = getLocalDateISO();
     state.draftWorkout.notes = "";
+    state.draftWorkout.exercises = state.draftWorkout.exercises.map((e) => ({ ...e, done: false }));
     saveState();
     renderGymTab();
   }
 
-  // -------------------- TAB 2: VITALS LOGIC --------------------
+  // -------------------- TAB 2: CARDIO & INDOOR CYCLING LOGIC --------------------
+  function setCardioMode(mode) {
+    cardioMode = mode;
+    document.getElementById("cardio-mode-steady").classList.toggle("active", mode === "steady");
+    document.getElementById("cardio-mode-cycling").classList.toggle("active", mode === "cycling");
+    document.getElementById("cardio-steady-fields").classList.toggle("hidden", mode !== "steady");
+    document.getElementById("cardio-cycling-fields").classList.toggle("hidden", mode !== "cycling");
+    if (mode === "cycling" && !editingCardioId) {
+      const reps = Number(document.getElementById("cardio-reps").value) || 5;
+      document.getElementById("cardio-duration").value = round1(reps * 1.5);
+    }
+  }
+
+  function renderLiveCardioPreview() {
+    const peak = document.getElementById("cardio-peak-hr").value;
+    const rec = document.getElementById("cardio-rec-hr").value;
+    const hint = document.getElementById("cardio-hrr-hint");
+
+    if (peak && rec && Number(peak) >= Number(rec)) {
+      hint.textContent = `Calculated 2-Min Drop: ${Number(peak) - Number(rec)} bpm (${peak} → ${rec} bpm)`;
+    } else {
+      hint.textContent = "Enter Peak HR and the HR reading 2 minutes after stopping.";
+    }
+
+    const latest = getSortedCardioDesc()[0];
+    const alerts = (peak || rec)
+      ? classifyCardioHR(peak, rec)
+      : latest
+        ? classifyCardioHR(latest.peakHR, latest.recHR)
+        : [];
+
+    const container = document.getElementById("cardio-live-feedback");
+    if (!alerts.length) {
+      container.innerHTML = `<p class="hint-text">Enter Peak HR and 2-Min Recovery HR to see if your recovery rate is strong, normal, or slow.</p>`;
+      return;
+    }
+
+    container.innerHTML = alerts.map((a) => `
+      <div class="alert-box ${a.tier}">
+        <div class="alert-title">
+          <span>${escapeHtml(a.title)}</span>
+          <span class="pill pill-${a.tier}">${escapeHtml(a.badge)}</span>
+        </div>
+        <p class="alert-desc">${escapeHtml(a.desc)}</p>
+      </div>
+    `).join("");
+  }
+
+  function renderCardioRecent() {
+    const list = getSortedCardioDesc().slice(0, 10);
+    const el = document.getElementById("cardio-recent-list");
+    if (!list.length) {
+      el.innerHTML = `<p class="hint-text">No cardio logged yet.</p>`;
+      return;
+    }
+
+    el.innerHTML = list.map((c) => {
+      const hrr = c.peakHR && c.recHR ? Number(c.peakHR) - Number(c.recHR) : null;
+      const hrrBadge = hrr !== null
+        ? `<span class="pill pill-${hrr >= 22 || c.peakHR < 115 ? "good" : "warn"}">Drop ${hrr} bpm</span>`
+        : "";
+      const title = c.mode === "cycling"
+        ? `Indoor Cycling (${c.reps || 0} effort reps)`
+        : (c.activity || "Steady Cardio");
+      const metaParts = [
+        c.duration ? `${c.duration} mins` : "",
+        c.steps ? `${Number(c.steps).toLocaleString()} steps` : "",
+        c.speed ? `${c.speed} km/h` : "",
+        c.peakHR ? `Peak ${c.peakHR} bpm` : "",
+        c.recHR ? `2m HR ${c.recHR} bpm` : ""
+      ].filter(Boolean);
+
+      return `
+        <div class="log-item">
+          <div class="log-head">
+            <div class="log-title">${escapeHtml(c.date)} — ${escapeHtml(title)}</div>
+            ${hrrBadge}
+          </div>
+          <div class="log-meta">${escapeHtml(metaParts.join(" • "))}</div>
+          ${c.notes ? `<div class="log-meta">Note: ${escapeHtml(c.notes)}</div>` : ""}
+          <div class="log-actions">
+            <button type="button" class="chip-btn" data-edit-cardio="${c.id}">Edit</button>
+            <button type="button" class="chip-btn danger-chip" data-del-cardio="${c.id}">Delete</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderCardioTab() {
+    if (!editingCardioId) {
+      document.getElementById("cardio-date").value = getLocalDateISO();
+    }
+    renderLiveCardioPreview();
+    renderCardioRecent();
+  }
+
+  function saveCardio() {
+    const date = document.getElementById("cardio-date").value || getLocalDateISO();
+    const duration = document.getElementById("cardio-duration").value ? Number(document.getElementById("cardio-duration").value) : "";
+    const activity = cardioMode === "cycling" ? "Indoor Cycling (HIIT)" : document.getElementById("cardio-activity").value;
+    const steps = cardioMode === "steady" && document.getElementById("cardio-steps").value ? Number(document.getElementById("cardio-steps").value) : "";
+    const speed = cardioMode === "steady" && document.getElementById("cardio-speed").value ? Number(document.getElementById("cardio-speed").value) : "";
+    const reps = cardioMode === "cycling" && document.getElementById("cardio-reps").value ? Number(document.getElementById("cardio-reps").value) : "";
+    const peakHR = document.getElementById("cardio-peak-hr").value ? Number(document.getElementById("cardio-peak-hr").value) : "";
+    const recHR = document.getElementById("cardio-rec-hr").value ? Number(document.getElementById("cardio-rec-hr").value) : "";
+    const notes = document.getElementById("cardio-notes").value.trim();
+
+    if (!duration && !steps && !reps && !peakHR) {
+      showToast("Enter duration, steps, reps, or heart rate.");
+      return;
+    }
+
+    const entry = {
+      id: editingCardioId || uid(),
+      date,
+      mode: cardioMode,
+      activity,
+      duration,
+      steps,
+      speed,
+      reps,
+      peakHR,
+      recHR,
+      notes,
+      createdAt: Date.now()
+    };
+
+    if (editingCardioId) {
+      const idx = state.cardio.findIndex((c) => c.id === editingCardioId);
+      if (idx !== -1) state.cardio[idx] = { ...state.cardio[idx], ...entry };
+      editingCardioId = null;
+      document.getElementById("editing-cardio-badge").classList.add("hidden");
+      document.getElementById("btn-cancel-edit-cardio").classList.add("hidden");
+      document.getElementById("btn-save-cardio").textContent = "Save Cardio Log";
+      showToast("Cardio log updated!");
+    } else {
+      state.cardio.push(entry);
+      showToast("Cardio log saved!");
+    }
+
+    saveState();
+    ["cardio-duration", "cardio-steps", "cardio-speed", "cardio-peak-hr", "cardio-rec-hr", "cardio-notes"].forEach((id) => {
+      document.getElementById(id).value = "";
+    });
+    if (cardioMode === "cycling") {
+      document.getElementById("cardio-reps").value = "5";
+      document.getElementById("cardio-duration").value = "7.5";
+    }
+    renderCardioTab();
+  }
+
+  // -------------------- TAB 3: VITALS LOGIC --------------------
   function renderLiveVitalsPreview() {
     const sys = document.getElementById("vitals-sys").value;
     const dia = document.getElementById("vitals-dia").value;
@@ -798,7 +1157,7 @@
 
     const container = document.getElementById("vitals-live-feedback");
     if (!sample) {
-      container.innerHTML = `<p class="hint-text">Enter your blood pressure and/or weight above to see live health warnings and body-composition analysis.</p>`;
+      container.innerHTML = `<p class="hint-text">Enter your blood pressure and/or weight above to see health warnings and 7-log averages.</p>`;
       return;
     }
 
@@ -816,11 +1175,14 @@
       });
     }
     if (weightAvg) {
+      const deltaStr = weightAvg.deltaPrev !== null
+        ? ` (${weightAvg.deltaPrev > 0 ? "+" : ""}${weightAvg.deltaPrev} ${weightAvg.unit} vs prev ${weightAvg.count})`
+        : "";
       alerts.push({
         title: `Weight Average (Last ${weightAvg.count}): ${weightAvg.val} ${weightAvg.unit}`,
         badge: `${weightAvg.count}-Log Avg`,
         tier: "info",
-        desc: "Smooths out daily water and food fluctuations."
+        desc: `Smooths daily water swings${deltaStr}.`
       });
     }
 
@@ -878,6 +1240,8 @@
       document.getElementById("vitals-time").value = getLocalTimeHHMM();
       document.getElementById("vitals-weight-unit").textContent = state.settings.defaultWeightUnit;
     }
+    const waistInput = document.getElementById("vitals-waist");
+    waistInput.placeholder = state.profile.waistCm ? `Last: ${state.profile.waistCm} cm` : "e.g. 84";
     renderLiveVitalsPreview();
     renderVitalsRecent();
   }
@@ -934,196 +1298,6 @@
     renderProfileTab();
   }
 
-  // -------------------- TAB 3: PROFILE LOGIC --------------------
-  function updateHeightImperialHint() {
-    const cm = Number(document.getElementById("prof-height").value);
-    const hint = document.getElementById("prof-height-imperial");
-    if (!cm) { hint.textContent = ""; return; }
-    const totalInches = cm / 2.54;
-    const ft = Math.floor(totalInches / 12);
-    const inches = Math.round(totalInches % 12);
-    hint.textContent = `≈ ${ft}' ${inches}" (${(cm / 100).toFixed(2)} m)`;
-  }
-
-  function renderProfileMetrics() {
-    const stats = computeProfileStats();
-    const body = classifyBodyStatus(stats);
-    const isMale = state.profile.sex !== "female";
-
-    let bmiGlobalCat = "—";
-    let bmiAsianCat = "—";
-    if (stats.bmi > 0) {
-      if (stats.bmi < 18.5) {
-        bmiGlobalCat = "Underweight";
-        bmiAsianCat = "Underweight";
-      } else if (stats.bmi < 23.0) {
-        bmiGlobalCat = "Normal";
-        bmiAsianCat = "Normal";
-      } else if (stats.bmi < 25.0) {
-        bmiGlobalCat = "Normal";
-        bmiAsianCat = "Overweight (23–24.9)";
-      } else if (stats.bmi < 30.0) {
-        bmiGlobalCat = "Overweight";
-        bmiAsianCat = "Obese I (25–29.9)";
-      } else {
-        bmiGlobalCat = "Obese";
-        bmiAsianCat = "Obese II (>=30)";
-      }
-    }
-
-    let bfCat = "Add Waist & Neck (cm)";
-    if (stats.bodyFatPct !== null) {
-      const bf = stats.bodyFatPct;
-      if (isMale) {
-        bfCat = bf < 6 ? "Essential" : bf < 14 ? "Athletic" : bf < 18 ? "Fitness" : bf < 22 ? "Acceptable" : "Elevated Fat";
-      } else {
-        bfCat = bf < 14 ? "Essential" : bf < 21 ? "Athletic" : bf < 25 ? "Fitness" : bf < 30 ? "Acceptable" : "Elevated Fat";
-      }
-    }
-
-    let wtRangeSub = `Asian optimal (18.5–22.9): ${stats.healthyMinKg}–${stats.asianMaxKg} kg`;
-    if (stats.weightKg > 0 && stats.asianMaxKg > 0) {
-      const diffAsian = round1(stats.weightKg - stats.asianMaxKg);
-      if (stats.weightKg < stats.healthyMinKg) {
-        wtRangeSub += ` • Now: ${stats.weightKg} kg (${round1(stats.healthyMinKg - stats.weightKg)} kg below)`;
-      } else if (diffAsian > 0) {
-        wtRangeSub += ` • Now: ${stats.weightKg} kg (+${diffAsian} kg above Asian 22.9)`;
-      } else {
-        wtRangeSub += ` • Now: ${stats.weightKg} kg (Inside both ranges)`;
-      }
-    }
-
-    const goalMap = {
-      cut: "Fat Loss",
-      recomp: "Body Recomp",
-      maintain: "Maintain",
-      bulk: "Lean Bulk"
-    };
-    const goalLabel = goalMap[state.profile.goal] || "Target";
-    const paceStr = stats.weeklyKg > 0 ? `+${stats.weeklyKg} kg/wk` : `${stats.weeklyKg} kg/wk`;
-    const asianWaistLimit = isMale ? 90 : 80;
-
-    const latestBP = getSortedVitalsDesc().find((v) => Number(v.sys) > 0 && Number(v.dia) > 0);
-    const bpInfo = latestBP ? classifyBP(Number(latestBP.sys), Number(latestBP.dia)) : null;
-    const sodiumNote = bpInfo && bpInfo.tier !== "good"
-      ? "BP elevated: aim <2,000 mg sodium/day"
-      : "General sodium limit: <2,300 mg/day";
-
-    const summaryBanner = body ? `
-      <div class="alert-box ${body.tier}" style="grid-column: 1 / -1;">
-        <div class="alert-title">
-          <span>Summary (${stats.weightKg} kg / ${stats.weightLbs} lbs)</span>
-          <span class="pill pill-${body.tier}">${escapeHtml(body.label)}</span>
-        </div>
-        <p class="alert-desc">${escapeHtml(body.note)}</p>
-      </div>
-    ` : "";
-
-    const grid = document.getElementById("profile-metrics-grid");
-    grid.innerHTML = `
-      ${summaryBanner}
-      <div class="metric-tile">
-        <div class="metric-label">BMI (Global vs. Asian)</div>
-        <div class="metric-val">${stats.bmi || "—"}</div>
-        <div class="metric-sub">Global: ${bmiGlobalCat} • PH/Asian: ${bmiAsianCat}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Healthy Weight Range (kg)</div>
-        <div class="metric-val">${stats.healthyMinKg} – ${stats.healthyMaxKg} kg</div>
-        <div class="metric-sub">${escapeHtml(wtRangeSub)}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Waist-to-Height Ratio</div>
-        <div class="metric-val">${stats.whtr ?? "—"}</div>
-        <div class="metric-sub">Ideal waist: &lt;${stats.idealWaistCm} cm (&lt;0.50) • PH/Asian: &lt;${asianWaistLimit} cm</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Est. Body Fat % (Navy)</div>
-        <div class="metric-val">${stats.bodyFatPct !== null ? stats.bodyFatPct + "%" : "—"}</div>
-        <div class="metric-sub">${escapeHtml(bfCat)} • Lifting zone: ${isMale ? "12–18%" : "20–26%"}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Lean &amp; Fat Mass / FFMI</div>
-        <div class="metric-val">${stats.leanMassKg !== null ? `${stats.leanMassKg} kg lean` : "—"}</div>
-        <div class="metric-sub">${stats.leanMassKg !== null ? `Fat: ${stats.fatMassKg} kg (${stats.fatMassLbs} lbs) • FFMI: ${stats.ffmi}` : "Needs Waist & Neck (cm)"}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">BMR &amp; Maintenance (TDEE)</div>
-        <div class="metric-val">${stats.bmr} / ${stats.tdee} kcal</div>
-        <div class="metric-sub">Resting burn / Daily maintenance</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Goal Calories (${goalLabel})</div>
-        <div class="metric-val">${stats.targetCal} kcal/day</div>
-        <div class="metric-sub">Delta: ${stats.calDelta >= 0 ? "+" : ""}${stats.calDelta} kcal • Pace: ${paceStr}</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Daily Macros (P / C / F)</div>
-        <div class="metric-val">${stats.proteinG}g / ${stats.carbG}g / ${stats.fatG}g</div>
-        <div class="metric-sub">Protein ~2g/kg • Fat ~25% • Carbs for gym</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Meal Protein &amp; Fiber</div>
-        <div class="metric-val">~${stats.proteinPerMeal}g × 4 meals</div>
-        <div class="metric-sub">Daily fiber target: ~${stats.fiberG}g/day</div>
-      </div>
-      <div class="metric-tile">
-        <div class="metric-label">Hydration &amp; Sodium</div>
-        <div class="metric-val">${stats.waterL} L/day</div>
-        <div class="metric-sub">Gym days: ~${stats.gymWaterL} L • ${escapeHtml(sodiumNote)}</div>
-      </div>
-    `;
-  }
-
-  function renderProfileTab() {
-    const p = state.profile;
-    document.getElementById("prof-name").value = p.name || "";
-    document.getElementById("prof-age").value = p.age || "";
-    document.getElementById("prof-sex").value = p.sex || "male";
-    document.getElementById("prof-height").value = p.heightCm || "";
-    document.getElementById("prof-weight").value = p.weightVal || "";
-    document.getElementById("prof-weight-unit").textContent = p.weightUnit || "lbs";
-    document.getElementById("prof-pref-unit").value = state.settings.defaultWeightUnit || "lbs";
-    document.getElementById("prof-waist").value = p.waistCm || "";
-    document.getElementById("prof-neck").value = p.neckCm || "";
-    document.getElementById("prof-hip").value = p.hipCm || "";
-    document.getElementById("prof-activity").value = String(p.activity || 1.55);
-    document.getElementById("prof-goal").value = p.goal || "recomp";
-    document.getElementById("prof-hip-wrap").classList.toggle("hidden", p.sex !== "female");
-
-    const syncEl = document.getElementById("prof-weight-sync-note");
-    syncEl.textContent = p.weightSyncedDate
-      ? `Synced from latest Tab 2 log (${p.weightSyncedDate}).`
-      : "Auto-updates whenever you log weight in Tab 2.";
-
-    document.getElementById("header-greeting").textContent = p.name
-      ? `${p.name}'s Gym & Health Log`
-      : "Personal Gym & Health Log";
-
-    updateHeightImperialHint();
-    renderProfileMetrics();
-  }
-
-  function saveProfile() {
-    const p = state.profile;
-    p.name = document.getElementById("prof-name").value.trim();
-    p.age = Number(document.getElementById("prof-age").value) || 26;
-    p.sex = document.getElementById("prof-sex").value;
-    p.heightCm = Number(document.getElementById("prof-height").value) || 172;
-    p.weightVal = Number(document.getElementById("prof-weight").value) || p.weightVal;
-    p.weightUnit = document.getElementById("prof-weight-unit").textContent;
-    p.waistCm = document.getElementById("prof-waist").value ? Number(document.getElementById("prof-waist").value) : "";
-    p.neckCm = document.getElementById("prof-neck").value ? Number(document.getElementById("prof-neck").value) : "";
-    p.hipCm = document.getElementById("prof-hip").value ? Number(document.getElementById("prof-hip").value) : "";
-    p.activity = Number(document.getElementById("prof-activity").value) || 1.55;
-    p.goal = document.getElementById("prof-goal").value;
-    state.settings.defaultWeightUnit = document.getElementById("prof-pref-unit").value;
-
-    saveState();
-    renderProfileTab();
-    showToast("Profile & targets updated!");
-  }
-
   // -------------------- TAB 4: SLEEP LOGIC --------------------
   function autoComputeSleepHours() {
     const bed = document.getElementById("sleep-bedtime").value;
@@ -1143,10 +1317,15 @@
     return { label: "Extended Sleep (>9.5h)", tier: "info" };
   }
 
+  function updateSleepQualityDesc(q) {
+    document.getElementById("sleep-quality-desc").textContent = SLEEP_QUALITY_LABELS[q] || "";
+  }
+
   function renderSleepTab() {
     if (!editingSleepId) {
       document.getElementById("sleep-date").value = getLocalDateISO();
     }
+    updateSleepQualityDesc(sleepQualitySelection);
 
     const sorted = getSortedSleepDesc();
     const last7 = sorted.slice(0, 7);
@@ -1237,7 +1416,141 @@
     renderSleepTab();
   }
 
-  // -------------------- TAB 5: SVG CHARTS & TRENDS --------------------
+  // -------------------- TAB 5: STREAMLINED PROFILE LOGIC --------------------
+  function updateHeightImperialHint() {
+    const cm = Number(document.getElementById("prof-height").value);
+    const hint = document.getElementById("prof-height-imperial");
+    if (!cm) { hint.textContent = ""; return; }
+    const totalInches = cm / 2.54;
+    const ft = Math.floor(totalInches / 12);
+    const inches = Math.round(totalInches % 12);
+    hint.textContent = `≈ ${ft}' ${inches}" (${(cm / 100).toFixed(2)} m)`;
+  }
+
+  function renderProfileMetrics() {
+    const stats = computeProfileStats();
+    const body = classifyBodyStatus(stats);
+    const isMale = state.profile.sex !== "female";
+
+    let bmiContext = "Enter height & weight";
+    if (stats.bmi > 0) {
+      const g = stats.bmi < 18.5 ? "Underweight" : stats.bmi < 25 ? "Normal" : stats.bmi < 30 ? "Overweight" : "Obese";
+      const a = stats.bmi < 18.5 ? "Underweight" : stats.bmi < 23 ? "Normal" : stats.bmi < 25 ? "At-Risk (23–24.9)" : "Obese I+";
+      bmiContext = `Global: ${g} • PH/Asian: ${a}`;
+    }
+
+    let wtRangeSub = `Asian optimal (18.5–22.9): ${stats.healthyMinKg}–${stats.asianMaxKg} kg`;
+    if (stats.weightKg > 0 && stats.asianMaxKg > 0) {
+      const diffAsian = round1(stats.weightKg - stats.asianMaxKg);
+      if (diffAsian > 0) wtRangeSub += ` • Now: ${stats.weightKg} kg (+${diffAsian} kg)`;
+      else wtRangeSub += ` • Now: ${stats.weightKg} kg (In range)`;
+    }
+
+    const goalMap = {
+      cut: "Fat Loss",
+      recomp: "Body Recomp",
+      maintain: "Maintain",
+      bulk: "Lean Bulk"
+    };
+
+    const summaryBanner = body ? `
+      <div class="alert-box ${body.tier}" style="grid-column: 1 / -1;">
+        <div class="alert-title">
+          <span>${stats.weightKg} kg (${stats.weightLbs} lbs)</span>
+          <span class="pill pill-${body.tier}">${escapeHtml(body.label)}</span>
+        </div>
+        <p class="alert-desc">${escapeHtml(body.note)}</p>
+      </div>
+    ` : "";
+
+    const grid = document.getElementById("profile-metrics-grid");
+    grid.innerHTML = `
+      ${summaryBanner}
+      <div class="metric-tile">
+        <div class="metric-label">BMI</div>
+        <div class="metric-val">${stats.bmi || "—"}</div>
+        <div class="metric-sub">${bmiContext}</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Healthy Weight (kg)</div>
+        <div class="metric-val">${stats.healthyMinKg}–${stats.healthyMaxKg} kg</div>
+        <div class="metric-sub">${escapeHtml(wtRangeSub)}</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Body Composition</div>
+        <div class="metric-val">${stats.bodyFatPct !== null ? `${stats.bodyFatPct}% BF` : (stats.whtr ? `WHtR ${stats.whtr}` : "—")}</div>
+        <div class="metric-sub">${stats.leanMassKg !== null ? `Lean: ${stats.leanMassKg} kg • WHtR: ${stats.whtr} (<0.50)` : `Ideal waist: <${stats.idealWaistCm} cm (<${isMale ? 90 : 80} Asian)`}</div>
+      </div>
+      <div class="metric-tile">
+        <div class="metric-label">Daily Calories (${goalMap[state.profile.goal] || "Target"})</div>
+        <div class="metric-val">${stats.targetCal} kcal</div>
+        <div class="metric-sub">Maintenance (TDEE): ${stats.tdee} kcal/day</div>
+      </div>
+      <div class="metric-tile" style="grid-column: 1 / -1;">
+        <div class="metric-label">Daily Lifting Essentials</div>
+        <div class="metric-val">Protein: ~${stats.proteinG}g/day &nbsp;•&nbsp; Water: ${stats.waterL} L/day</div>
+        <div class="metric-sub">Est. Max HR for cardio: ~${stats.estMaxHR} bpm</div>
+      </div>
+    `;
+  }
+
+  function renderProfileTab() {
+    const p = state.profile;
+    document.getElementById("prof-name").value = p.name || "";
+    document.getElementById("prof-age").value = p.age || "";
+    document.getElementById("prof-sex").value = p.sex || "male";
+    document.getElementById("prof-height").value = p.heightCm || "";
+    document.getElementById("prof-weight").value = p.weightVal || "";
+    document.getElementById("prof-weight-unit").textContent = p.weightUnit || "lbs";
+    document.getElementById("prof-pref-unit").value = state.settings.defaultWeightUnit || "lbs";
+    document.getElementById("prof-waist").value = p.waistCm || "";
+    document.getElementById("prof-neck").value = p.neckCm || "";
+    document.getElementById("prof-hip").value = p.hipCm || "";
+    document.getElementById("prof-activity").value = String(p.activity || 1.55);
+    document.getElementById("prof-goal").value = p.goal || "recomp";
+    document.getElementById("prof-hip-wrap").classList.toggle("hidden", p.sex !== "female");
+
+    const goalNames = { cut: "Cut", recomp: "Recomp", maintain: "Maintain", bulk: "Bulk" };
+    document.getElementById("profile-summary-line").textContent =
+      `Age ${p.age} • ${p.heightCm} cm • ${p.weightVal} ${p.weightUnit} • ${goalNames[p.goal] || p.goal}`;
+
+    document.getElementById("prof-weight-sync-note").textContent = p.weightSyncedDate
+      ? `Synced from latest Vitals log (${p.weightSyncedDate}).`
+      : "Auto-updates whenever you log weight in Vitals.";
+
+    document.getElementById("header-greeting").textContent = p.name
+      ? `${p.name}'s Gym & Health Log`
+      : "Personal Gym & Health Log";
+
+    document.getElementById("profile-form-body").classList.toggle("hidden", !profileFormOpen);
+    document.getElementById("btn-toggle-profile-form").textContent = profileFormOpen ? "Done" : "Edit Info";
+
+    updateHeightImperialHint();
+    renderProfileMetrics();
+  }
+
+  function saveProfile() {
+    const p = state.profile;
+    p.name = document.getElementById("prof-name").value.trim();
+    p.age = Number(document.getElementById("prof-age").value) || 26;
+    p.sex = document.getElementById("prof-sex").value;
+    p.heightCm = Number(document.getElementById("prof-height").value) || 172;
+    p.weightVal = Number(document.getElementById("prof-weight").value) || p.weightVal;
+    p.weightUnit = document.getElementById("prof-weight-unit").textContent;
+    p.waistCm = document.getElementById("prof-waist").value ? Number(document.getElementById("prof-waist").value) : "";
+    p.neckCm = document.getElementById("prof-neck").value ? Number(document.getElementById("prof-neck").value) : "";
+    p.hipCm = document.getElementById("prof-hip").value ? Number(document.getElementById("prof-hip").value) : "";
+    p.activity = Number(document.getElementById("prof-activity").value) || 1.55;
+    p.goal = document.getElementById("prof-goal").value;
+    state.settings.defaultWeightUnit = document.getElementById("prof-pref-unit").value;
+
+    profileFormOpen = false;
+    saveState();
+    renderProfileTab();
+    showToast("Profile & targets updated!");
+  }
+
+  // -------------------- TAB 6: TRENDS, PR WALL, VOLUME & TAP CHARTS --------------------
   function renderLineChartSVG(containerId, seriesList, options = {}) {
     const el = document.getElementById(containerId);
     const allPts = seriesList.flatMap((s) => s.points);
@@ -1291,7 +1604,11 @@
       const dots = s.points.map((p, i) => {
         const cx = mapX(i, s.points.length);
         const cy = mapY(p.y);
-        return `<circle cx="${cx}" cy="${cy}" r="3.6" fill="${s.color}"><title>${escapeHtml(p.label)}: ${p.y}</title></circle>`;
+        const tip = p.tip || `${s.name}: ${p.y} (${p.label})`;
+        return `
+          <circle cx="${cx}" cy="${cy}" r="3.8" fill="${s.color}"></circle>
+          <circle class="chart-hit" cx="${cx}" cy="${cy}" r="14" fill="transparent" data-chart="${escapeHtml(containerId)}" data-cx="${cx}" data-cy="${cy}" data-tip="${escapeHtml(tip)}"></circle>
+        `;
       }).join("");
       return poly + dots;
     }).join("");
@@ -1308,11 +1625,17 @@
       `<span><span class="legend-dot" style="background:${s.color}"></span>${escapeHtml(s.name)}</span>`
     ).join("");
 
+    // Default readout shows latest point
+    const lastPt = firstSeries.points[firstSeries.points.length - 1];
+    const defaultReadout = lastPt ? (lastPt.tip || `${firstSeries.name}: ${lastPt.y} (${lastPt.label})`) : "Tap any point";
+
     el.innerHTML = `
+      <div class="chart-readout" id="readout-${escapeHtml(containerId)}">${escapeHtml(defaultReadout)}</div>
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
         ${gridSvg}
         ${refSvg}
         ${linesSvg}
+        <circle id="hl-${escapeHtml(containerId)}" cx="-20" cy="-20" r="6" fill="none" stroke="var(--text)" stroke-width="2" class="hidden"></circle>
         ${xLabels}
       </svg>
       <div class="chart-legend">${legend}</div>
@@ -1323,12 +1646,10 @@
     try {
       const now = Date.now();
       const weekAgoISO = getLocalDateISO(new Date(now - 7 * 86400000));
-      const workouts7d = state.workouts.filter((w) => w.date >= weekAgoISO).length;
-
-      const vitalsDesc = getSortedVitalsDesc();
-      const latestWeight = vitalsDesc.find((v) => Number(v.weightVal) > 0);
-      const latestBP = vitalsDesc.find((v) => Number(v.sys) > 0 && Number(v.dia) > 0);
-      const bpInfo = latestBP ? classifyBP(Number(latestBP.sys), Number(latestBP.dia)) : null;
+      const workouts7d = state.workouts.filter((w) => w.date >= weekAgoISO);
+      const cardio7d = state.cardio.filter((c) => c.date >= weekAgoISO);
+      const cardioMins7d = round1(cardio7d.reduce((s, c) => s + (Number(c.duration) || 0), 0));
+      const cyclingReps7d = cardio7d.reduce((s, c) => s + (Number(c.reps) || 0), 0);
 
       const sleep7 = getSortedSleepDesc().slice(0, 7);
       const sleepAvg = sleep7.length
@@ -1336,73 +1657,119 @@
         : null;
 
       const { bpAvg, weightAvg } = getVitalsAverages(7);
+      const wtDelta = weightAvg && weightAvg.deltaPrev !== null
+        ? `${weightAvg.deltaPrev > 0 ? "+" : ""}${weightAvg.deltaPrev} ${weightAvg.unit} vs prev ${weightAvg.count}`
+        : "Smooths daily water swings";
 
       document.getElementById("trends-snapshot").innerHTML = `
         <div class="metric-tile">
-          <div class="metric-label">Workouts (Last 7 Days)</div>
-          <div class="metric-val">${workouts7d} sessions</div>
-          <div class="metric-sub">Total saved: ${state.workouts.length}</div>
+          <div class="metric-label">Gym (Last 7 Days)</div>
+          <div class="metric-val">${workouts7d.length} sessions</div>
+          <div class="metric-sub">Total logged: ${state.workouts.length}</div>
         </div>
         <div class="metric-tile">
-          <div class="metric-label">Latest Weight</div>
-          <div class="metric-val">${latestWeight ? `${latestWeight.weightVal} ${latestWeight.weightUnit}` : `${state.profile.weightVal} ${state.profile.weightUnit}`}</div>
-          <div class="metric-sub">${latestWeight ? latestWeight.date : "Profile baseline"}</div>
-        </div>
-        <div class="metric-tile">
-          <div class="metric-label">Latest Blood Pressure</div>
-          <div class="metric-val">${latestBP ? `${latestBP.sys}/${latestBP.dia}` : "—"}</div>
-          <div class="metric-sub">${bpInfo ? escapeHtml(bpInfo.label) : "No BP logged"}</div>
-        </div>
-        <div class="metric-tile">
-          <div class="metric-label">7-Day Sleep Avg</div>
-          <div class="metric-val">${sleepAvg !== null ? `${sleepAvg} hrs` : "—"}</div>
-          <div class="metric-sub">${sleepAvg !== null ? (sleepAvg >= 7 ? "Good recovery" : "Needs more rest") : "No sleep logged"}</div>
+          <div class="metric-label">Cardio (Last 7 Days)</div>
+          <div class="metric-val">${cardioMins7d} mins</div>
+          <div class="metric-sub">${cyclingReps7d ? `${cyclingReps7d} HIIT bike reps • ` : ""}Goal: 150 min/wk</div>
         </div>
         <div class="metric-tile">
           <div class="metric-label">Weight Avg (Last ${weightAvg ? weightAvg.count : 0})</div>
           <div class="metric-val">${weightAvg ? `${weightAvg.val} ${weightAvg.unit}` : "—"}</div>
-          <div class="metric-sub">Smooths daily water swings</div>
+          <div class="metric-sub">${escapeHtml(wtDelta)}</div>
         </div>
         <div class="metric-tile">
           <div class="metric-label">BP Avg (Last ${bpAvg ? bpAvg.count : 0})</div>
           <div class="metric-val">${bpAvg ? `${bpAvg.sys}/${bpAvg.dia}` : "—"}</div>
           <div class="metric-sub">${bpAvg?.cls ? escapeHtml(bpAvg.cls.label) : "No BP logged"}</div>
         </div>
+        <div class="metric-tile" style="grid-column: 1 / -1;">
+          <div class="metric-label">7-Day Sleep Average</div>
+          <div class="metric-val">${sleepAvg !== null ? `${sleepAvg} hrs / night` : "—"}</div>
+          <div class="metric-sub">${sleepAvg !== null ? (sleepAvg >= 7 ? "Optimal recovery zone (7+ hrs)" : "Below 7 hrs — affects BP & gym recovery") : "No sleep logged"}</div>
+        </div>
       `;
 
+      // Weekly Working Sets by Muscle Group
+      const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Other: 0 };
+      workouts7d.forEach((w) => {
+        (w.exercises || []).forEach((ex) => {
+          const grp = getMuscleGroup(ex.name);
+          muscleSets[grp] = (muscleSets[grp] || 0) + (Number(ex.sets) || 0);
+        });
+      });
+      const volKeys = ["Chest", "Back", "Shoulders", "Arms", "Legs"];
+      if (muscleSets.Other > 0) volKeys.push("Other");
+      document.getElementById("trends-volume").innerHTML = volKeys.map((k) => `
+        <div class="vol-tile">
+          <div class="vol-muscle">${k}</div>
+          <div class="vol-sets">${muscleSets[k]} sets</div>
+        </div>
+      `).join("");
+
+      // PR Wall
+      const prs = Object.values(computeExercisePRs()).sort((a, b) => a.name.localeCompare(b.name));
+      const prEl = document.getElementById("trends-pr-wall");
+      if (!prs.length) {
+        prEl.innerHTML = `<p class="hint-text">Save a workout with weights to unlock your Personal Records wall.</p>`;
+      } else {
+        prEl.innerHTML = prs.map((pr) => `
+          <div class="pr-row">
+            <div>
+              <div class="pr-name">${escapeHtml(pr.name)}</div>
+              <div class="pr-meta">Heaviest: ${pr.bestWeightDate} • Est 1RM: ${pr.best1RMDate}</div>
+            </div>
+            <div class="pr-val">${pr.bestWeight} ${pr.unit}<div class="pr-meta">1RM: ${pr.best1RM} ${pr.unit}</div></div>
+          </div>
+        `).join("");
+      }
+
+      // Strength Chart
       const allExNames = new Set(DEFAULT_EXERCISES);
       state.workouts.forEach((w) => (w.exercises || []).forEach((e) => allExNames.add(e.name)));
       const sel = document.getElementById("strength-chart-select");
       const prevSel = sel.value || "Incline Bench Press";
       sel.innerHTML = [...allExNames].map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
       if ([...allExNames].includes(prevSel)) sel.value = prevSel;
-
       renderStrengthChart();
 
+      // Weight Chart
       const prefUnit = state.settings.defaultWeightUnit;
       const weightPts = [...state.vitals]
         .filter((v) => Number(v.weightVal) > 0)
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-20)
-        .map((v) => ({
-          label: v.date.slice(5),
-          y: round1(prefUnit === "lbs" ? toLbs(Number(v.weightVal), v.weightUnit || "lbs") : toKg(Number(v.weightVal), v.weightUnit || "lbs"))
-        }));
+        .map((v) => {
+          const y = round1(prefUnit === "lbs" ? toLbs(Number(v.weightVal), v.weightUnit || "lbs") : toKg(Number(v.weightVal), v.weightUnit || "lbs"));
+          return { label: v.date.slice(5), y, tip: `${v.date}: ${y} ${prefUnit}` };
+        });
       renderLineChartSVG("chart-weight", [{ name: `Weight (${prefUnit})`, color: "var(--accent)", points: weightPts }]);
 
+      // BP Chart
       const bpEntries = [...state.vitals]
         .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
         .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
         .slice(-20);
       renderLineChartSVG("chart-bp", [
-        { name: "Systolic", color: "var(--danger)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.sys) })) },
-        { name: "Diastolic", color: "var(--info)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.dia) })) }
+        { name: "Systolic", color: "var(--danger)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.sys), tip: `${v.date}: ${v.sys}/${v.dia} mmHg` })) },
+        { name: "Diastolic", color: "var(--info)", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.dia), tip: `${v.date}: ${v.sys}/${v.dia} mmHg` })) }
       ], { refLine: 120 });
 
+      // Cardio 2-Min HR Recovery Drop Chart
+      const cardioPts = [...state.cardio]
+        .filter((c) => Number(c.peakHR) > 0 && Number(c.recHR) > 0 && Number(c.peakHR) >= Number(c.recHR))
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(-20)
+        .map((c) => {
+          const drop = Number(c.peakHR) - Number(c.recHR);
+          return { label: c.date.slice(5), y: drop, tip: `${c.date}: ${drop} bpm drop (${c.peakHR}→${c.recHR})` };
+        });
+      renderLineChartSVG("chart-cardio", [{ name: "2-Min HR Drop (bpm)", color: "var(--accent)", points: cardioPts }], { refLine: 22 });
+
+      // Sleep Chart
       const sleepPts = [...state.sleep]
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(-20)
-        .map((s) => ({ label: s.date.slice(5), y: Number(s.hours) }));
+        .map((s) => ({ label: s.date.slice(5), y: Number(s.hours), tip: `${s.date}: ${s.hours} hrs (Quality ${s.quality || "-"}/5)` }));
       renderLineChartSVG("chart-sleep", [{ name: "Hours Slept", color: "var(--info)", points: sleepPts }], { refLine: 7 });
     } catch (err) {
       document.getElementById("trends-snapshot").innerHTML = `
@@ -1427,12 +1794,13 @@
       .forEach((w) => {
         const match = (w.exercises || []).find((e) => e.name.toLowerCase() === target);
         if (match && Number(match.weight) > 0) {
-          const wt = prefUnit === "lbs"
+          const wt = round1(prefUnit === "lbs"
             ? toLbs(Number(match.weight), match.unit || "lbs")
-            : toKg(Number(match.weight), match.unit || "lbs");
+            : toKg(Number(match.weight), match.unit || "lbs"));
           const { maxReps } = parseReps(match.reps, match.sets);
-          ptsWeight.push({ label: w.date.slice(5), y: round1(wt) });
-          pts1RM.push({ label: w.date.slice(5), y: round1(estimate1RM(wt, maxReps || 1)) });
+          const rm = round1(estimate1RM(wt, maxReps || 1));
+          ptsWeight.push({ label: w.date.slice(5), y: wt, tip: `${w.date}: ${wt} ${prefUnit} (${match.sets}×${match.reps})` });
+          pts1RM.push({ label: w.date.slice(5), y: rm, tip: `${w.date}: Est. 1RM ${rm} ${prefUnit}` });
         }
       });
 
@@ -1442,7 +1810,7 @@
     ]);
   }
 
-  // -------------------- TAB 6: HISTORY & EXCEL EXPORT --------------------
+  // -------------------- TAB 7: HISTORY & EXCEL EXPORT --------------------
   function buildExcelWorkbook() {
     if (typeof XLSX === "undefined") {
       throw new Error("Excel library not loaded yet. Connect once online to cache it.");
@@ -1478,7 +1846,34 @@
     wsWorkouts["!cols"] = [{ wch: 12 }, { wch: 18 }, { wch: 22 }, { wch: 9 }, { wch: 6 }, { wch: 6 }, { wch: 11 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 32 }];
     XLSX.utils.book_append_sheet(wb, wsWorkouts, "Workouts");
 
-    // Sheet 2: BP & Weight
+    // Sheet 2: Cardio
+    const cardioRows = getSortedCardioDesc().map((c) => {
+      const drop = c.peakHR && c.recHR ? Number(c.peakHR) - Number(c.recHR) : "";
+      const alerts = c.peakHR || c.recHR ? classifyCardioHR(c.peakHR, c.recHR) : [];
+      const recStatus = alerts.find((a) => a.title.includes("Recovery"))?.badge || "";
+      return {
+        Date: c.date,
+        Mode: c.mode === "cycling" ? "Indoor Cycling (HIIT)" : "Steady",
+        Activity: c.activity || "",
+        Duration_Mins: c.duration || "",
+        Effort_Reps: c.reps || "",
+        Steps: c.steps || "",
+        Speed_kmh: c.speed || "",
+        Peak_HR_bpm: c.peakHR || "",
+        HR_After_2Min_bpm: c.recHR || "",
+        HRR2_Drop_bpm: drop,
+        Recovery_Status: recStatus,
+        Notes: c.notes || ""
+      };
+    });
+    if (!cardioRows.length) {
+      cardioRows.push({ Date: "", Mode: "", Activity: "No cardio logged yet", Duration_Mins: "", Effort_Reps: "", Steps: "", Speed_kmh: "", Peak_HR_bpm: "", HR_After_2Min_bpm: "", HRR2_Drop_bpm: "", Recovery_Status: "", Notes: "" });
+    }
+    const wsCardio = XLSX.utils.json_to_sheet(cardioRows);
+    wsCardio["!cols"] = [{ wch: 12 }, { wch: 20 }, { wch: 20 }, { wch: 13 }, { wch: 11 }, { wch: 9 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 28 }];
+    XLSX.utils.book_append_sheet(wb, wsCardio, "Cardio");
+
+    // Sheet 3: BP & Weight
     const vitalsRows = getSortedVitalsDesc().map((v) => {
       const bp = classifyBP(Number(v.sys), Number(v.dia));
       const stats = Number(v.weightVal) > 0 ? computeProfileStats(v.weightVal, v.weightUnit, v.waistCm) : null;
@@ -1505,7 +1900,7 @@
     wsVitals["!cols"] = [{ wch: 12 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 28 }, { wch: 9 }, { wch: 11 }, { wch: 10 }, { wch: 8 }, { wch: 32 }, { wch: 28 }];
     XLSX.utils.book_append_sheet(wb, wsVitals, "BP_and_Weight");
 
-    // Sheet 3: Sleep
+    // Sheet 4: Sleep
     const sleepRows = getSortedSleepDesc().map((s) => ({
       Date: s.date,
       Bedtime: s.bedtime || "",
@@ -1522,7 +1917,7 @@
     wsSleep["!cols"] = [{ wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 24 }, { wch: 30 }];
     XLSX.utils.book_append_sheet(wb, wsSleep, "Sleep");
 
-    // Sheet 4: Profile Summary
+    // Sheet 5: Profile Summary
     const stats = computeProfileStats();
     const body = classifyBodyStatus(stats);
     const p = state.profile;
@@ -1533,22 +1928,21 @@
       { Metric: "Height (cm)", Value: p.heightCm },
       { Metric: `Current Weight (${p.weightUnit})`, Value: p.weightVal },
       { Metric: "Current Weight (kg)", Value: stats.weightKg },
-      { Metric: "Healthy Weight Range Global (kg)", Value: `${stats.healthyMinKg} - ${stats.healthyMaxKg}` },
-      { Metric: "Healthy Weight Range Asian (kg)", Value: `${stats.healthyMinKg} - ${stats.asianMaxKg}` },
+      { Metric: "Healthy Weight Global (kg)", Value: `${stats.healthyMinKg} - ${stats.healthyMaxKg}` },
+      { Metric: "Healthy Weight Asian (kg)", Value: `${stats.healthyMinKg} - ${stats.asianMaxKg}` },
       { Metric: "Waist (cm)", Value: p.waistCm || "" },
       { Metric: "Neck (cm)", Value: p.neckCm || "" },
       { Metric: "BMI", Value: stats.bmi },
       { Metric: "Waist-to-Height Ratio", Value: stats.whtr ?? "" },
       { Metric: "Estimated Body Fat % (Navy)", Value: stats.bodyFatPct ?? "" },
-      { Metric: "Lean Mass (kg) / FFMI", Value: stats.leanMassKg !== null ? `${stats.leanMassKg} kg (FFMI ${stats.ffmi})` : "" },
+      { Metric: "Lean Mass (kg)", Value: stats.leanMassKg ?? "" },
       { Metric: "Body Composition Status", Value: body ? body.label : "" },
-      { Metric: "BMR (kcal/day)", Value: stats.bmr },
       { Metric: "Maintenance TDEE (kcal/day)", Value: stats.tdee },
       { Metric: "Goal", Value: p.goal },
       { Metric: "Target Daily Calories", Value: stats.targetCal },
-      { Metric: "Daily Macros (P / C / F)", Value: `${stats.proteinG}g / ${stats.carbG}g / ${stats.fatG}g` },
-      { Metric: "Target Daily Fiber (g)", Value: stats.fiberG },
-      { Metric: "Target Water (L/day)", Value: stats.waterL }
+      { Metric: "Target Daily Protein (g)", Value: stats.proteinG },
+      { Metric: "Target Water (L/day)", Value: stats.waterL },
+      { Metric: "Estimated Max HR (bpm)", Value: stats.estMaxHR }
     ];
     const wsProfile = XLSX.utils.json_to_sheet(profileRows);
     wsProfile["!cols"] = [{ wch: 34 }, { wch: 38 }];
@@ -1593,6 +1987,11 @@
         items.push({ type: "workout", date: w.date, sortKey: `${w.date}T23:59`, data: w });
       });
     }
+    if (historyFilter === "all" || historyFilter === "cardio") {
+      state.cardio.forEach((c) => {
+        items.push({ type: "cardio", date: c.date, sortKey: `${c.date}T18:00`, data: c });
+      });
+    }
     if (historyFilter === "all" || historyFilter === "vitals") {
       state.vitals.forEach((v) => {
         items.push({ type: "vitals", date: v.date, sortKey: `${v.date}T${v.time || "12:00"}`, data: v });
@@ -1631,6 +2030,25 @@
               <button type="button" class="chip-btn" data-copy-workout="${w.id}">Copy to Today</button>
               <button type="button" class="chip-btn" data-edit-workout="${w.id}">Edit</button>
               <button type="button" class="chip-btn danger-chip" data-del-workout="${w.id}">Delete</button>
+            </div>
+          </div>
+        `;
+      }
+      if (item.type === "cardio") {
+        const c = item.data;
+        const drop = c.peakHR && c.recHR ? Number(c.peakHR) - Number(c.recHR) : null;
+        const title = c.mode === "cycling" ? `Indoor Cycling (${c.reps || 0} reps)` : (c.activity || "Cardio");
+        return `
+          <div class="log-item">
+            <div class="log-head">
+              <div class="log-title">${escapeHtml(c.date)} — ${escapeHtml(title)}</div>
+              <span class="pill pill-info">Cardio</span>
+            </div>
+            <div class="log-meta">${[c.duration ? `${c.duration}m` : "", c.steps ? `${c.steps} steps` : "", c.speed ? `${c.speed} km/h` : "", drop !== null ? `HRR2: ${drop} bpm` : ""].filter(Boolean).join(" • ")}</div>
+            ${c.notes ? `<div class="log-meta">Notes: ${escapeHtml(c.notes)}</div>` : ""}
+            <div class="log-actions">
+              <button type="button" class="chip-btn" data-edit-cardio="${c.id}">Edit</button>
+              <button type="button" class="chip-btn danger-chip" data-del-cardio="${c.id}">Delete</button>
             </div>
           </div>
         `;
@@ -1697,6 +2115,7 @@
     });
     document.getElementById("btn-timer-stop").addEventListener("click", () => stopTimer(false));
 
+    // Gym interactions
     const exList = document.getElementById("exercise-cards");
     exList.addEventListener("input", (e) => {
       const idx = Number(e.target.dataset.idx);
@@ -1706,6 +2125,7 @@
       if (e.target.classList.contains("ex-reps")) state.draftWorkout.exercises[idx].reps = e.target.value;
       saveState();
     });
+
     exList.addEventListener("click", (e) => {
       const btn = e.target.closest("button");
       if (!btn) return;
@@ -1714,7 +2134,11 @@
       if (!Number.isInteger(idx) || !list[idx]) return;
 
       const action = btn.dataset.action;
-      if (action === "up" && idx > 0) {
+      if (action === "done") {
+        list[idx].done = !list[idx].done;
+        saveState();
+        renderExerciseCards();
+      } else if (action === "up" && idx > 0) {
         [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
         saveState();
         renderExerciseCards();
@@ -1724,6 +2148,12 @@
         renderExerciseCards();
       } else if (action === "remove") {
         list.splice(idx, 1);
+        saveState();
+        renderExerciseCards();
+      } else if (action === "step-wt") {
+        const delta = Number(btn.dataset.delta) || 0;
+        const cur = Number(list[idx].weight) || 0;
+        list[idx].weight = String(Math.max(0, round1(cur + delta)));
         saveState();
         renderExerciseCards();
       } else if (btn.classList.contains("ex-unit")) {
@@ -1760,11 +2190,70 @@
       inp.value = "";
     });
 
-    document.getElementById("btn-load-session").addEventListener("click", () => {
-      const id = document.getElementById("session-copy-select").value;
-      if (!id) { showToast("Select a past session first."); return; }
-      loadSessionIntoDraft(id, false);
+    document.getElementById("session-copy-select").addEventListener("change", (e) => {
+      const isTpl = e.target.value.startsWith("tpl:");
+      document.getElementById("btn-delete-template").classList.toggle("hidden", !isTpl);
     });
+
+    document.getElementById("btn-save-template").addEventListener("click", () => {
+      if (!state.draftWorkout.exercises.length) {
+        showToast("Add exercises first before saving a template.");
+        return;
+      }
+      const suggested = document.getElementById("workout-title").value.trim() || "Upper Day";
+      const name = prompt("Name this workout template (e.g. Push Day, Pull Day):", suggested);
+      if (!name || !name.trim()) return;
+      state.templates.push({
+        id: uid(),
+        name: name.trim(),
+        exercises: state.draftWorkout.exercises.map((ex) => ({
+          name: ex.name,
+          weight: ex.weight,
+          unit: ex.unit || state.settings.defaultWeightUnit,
+          sets: ex.sets,
+          reps: ex.reps
+        }))
+      });
+      saveState();
+      renderSessionCopySelect();
+      showToast(`Saved template "${name.trim()}"!`);
+    });
+
+    document.getElementById("btn-delete-template").addEventListener("click", () => {
+      const val = document.getElementById("session-copy-select").value;
+      if (!val.startsWith("tpl:")) return;
+      const id = val.slice(4);
+      if (!confirm("Delete this saved template?")) return;
+      state.templates = state.templates.filter((t) => t.id !== id);
+      saveState();
+      renderSessionCopySelect();
+      showToast("Template deleted.");
+    });
+
+    document.getElementById("btn-load-session").addEventListener("click", () => {
+      const val = document.getElementById("session-copy-select").value;
+      if (!val) { showToast("Select a template or past session first."); return; }
+      if (val.startsWith("tpl:")) {
+        const tpl = state.templates.find((t) => t.id === val.slice(4));
+        if (!tpl) return;
+        editingWorkoutId = null;
+        state.draftWorkout = {
+          date: getLocalDateISO(),
+          title: tpl.name,
+          notes: "",
+          exercises: tpl.exercises.map((ex) => ({ ...ex, done: false }))
+        };
+        document.getElementById("editing-workout-badge").classList.add("hidden");
+        document.getElementById("btn-cancel-edit-workout").classList.add("hidden");
+        document.getElementById("btn-save-workout").textContent = "Save Workout Session";
+        saveState();
+        renderGymTab();
+        showToast(`Loaded template "${tpl.name}"`);
+      } else if (val.startsWith("wrk:")) {
+        loadSessionIntoDraft(val.slice(4), false);
+      }
+    });
+
     document.getElementById("btn-reset-draft").addEventListener("click", () => {
       editingWorkoutId = null;
       document.getElementById("editing-workout-badge").classList.add("hidden");
@@ -1792,6 +2281,38 @@
     });
     document.getElementById("btn-save-workout").addEventListener("click", saveWorkoutSession);
 
+    // Cardio events
+    document.getElementById("cardio-mode-steady").addEventListener("click", () => setCardioMode("steady"));
+    document.getElementById("cardio-mode-cycling").addEventListener("click", () => setCardioMode("cycling"));
+    document.getElementById("btn-reps-minus").addEventListener("click", () => {
+      const inp = document.getElementById("cardio-reps");
+      const v = Math.max(1, (Number(inp.value) || 5) - 1);
+      inp.value = v;
+      document.getElementById("cardio-duration").value = round1(v * 1.5);
+    });
+    document.getElementById("btn-reps-plus").addEventListener("click", () => {
+      const inp = document.getElementById("cardio-reps");
+      const v = Math.min(50, (Number(inp.value) || 0) + 1);
+      inp.value = v;
+      document.getElementById("cardio-duration").value = round1(v * 1.5);
+    });
+    document.getElementById("cardio-reps").addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      if (v > 0) document.getElementById("cardio-duration").value = round1(v * 1.5);
+    });
+    ["cardio-peak-hr", "cardio-rec-hr"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", renderLiveCardioPreview);
+    });
+    document.getElementById("btn-save-cardio").addEventListener("click", saveCardio);
+    document.getElementById("btn-cancel-edit-cardio").addEventListener("click", () => {
+      editingCardioId = null;
+      document.getElementById("editing-cardio-badge").classList.add("hidden");
+      document.getElementById("btn-cancel-edit-cardio").classList.add("hidden");
+      document.getElementById("btn-save-cardio").textContent = "Save Cardio Log";
+      renderCardioTab();
+    });
+
+    // Vitals events
     ["vitals-sys", "vitals-dia", "vitals-pulse", "vitals-weight", "vitals-waist", "vitals-date"].forEach((id) => {
       document.getElementById(id).addEventListener("input", renderLiveVitalsPreview);
     });
@@ -1808,6 +2329,11 @@
       renderVitalsTab();
     });
 
+    // Profile events
+    document.getElementById("btn-toggle-profile-form").addEventListener("click", () => {
+      profileFormOpen = !profileFormOpen;
+      renderProfileTab();
+    });
     document.getElementById("prof-sex").addEventListener("change", (e) => {
       document.getElementById("prof-hip-wrap").classList.toggle("hidden", e.target.value !== "female");
     });
@@ -1822,12 +2348,14 @@
     });
     document.getElementById("btn-save-profile").addEventListener("click", saveProfile);
 
+    // Sleep events
     document.getElementById("sleep-bedtime").addEventListener("change", autoComputeSleepHours);
     document.getElementById("sleep-waketime").addEventListener("change", autoComputeSleepHours);
     document.querySelectorAll("#sleep-quality-row .qual-btn").forEach((b) => {
       b.addEventListener("click", () => {
         sleepQualitySelection = Number(b.dataset.q);
         document.querySelectorAll("#sleep-quality-row .qual-btn").forEach((x) => x.classList.toggle("active", x === b));
+        updateSleepQualityDesc(sleepQualitySelection);
       });
     });
     document.getElementById("btn-save-sleep").addEventListener("click", saveSleep);
@@ -1839,8 +2367,23 @@
       renderSleepTab();
     });
 
+    // Trends interactions
     document.getElementById("strength-chart-select").addEventListener("change", renderStrengthChart);
+    document.getElementById("tab-trends").addEventListener("click", (e) => {
+      const hit = e.target.closest(".chart-hit");
+      if (!hit) return;
+      const chartId = hit.dataset.chart;
+      const readout = document.getElementById(`readout-${chartId}`);
+      const hl = document.getElementById(`hl-${chartId}`);
+      if (readout) readout.textContent = hit.dataset.tip;
+      if (hl) {
+        hl.setAttribute("cx", hit.dataset.cx);
+        hl.setAttribute("cy", hit.dataset.cy);
+        hl.classList.remove("hidden");
+      }
+    });
 
+    // Export & History events
     document.getElementById("btn-export-xlsx").addEventListener("click", downloadExcel);
     if (navigator.share) {
       document.getElementById("btn-share-xlsx").classList.remove("hidden");
@@ -1879,7 +2422,7 @@
       e.target.value = "";
     });
     document.getElementById("btn-reset-all").addEventListener("click", () => {
-      if (!confirm("Delete ALL workouts, vitals, sleep logs, and profile data on this device?")) return;
+      if (!confirm("Delete ALL workouts, cardio, vitals, sleep logs, and profile data on this device?")) return;
       if (!confirm("Final confirmation: export an Excel or JSON backup first? Press OK to erase everything.")) return;
       localStorage.removeItem(STORAGE_KEY);
       state = defaultState();
@@ -1898,6 +2441,7 @@
       renderHistory();
     });
 
+    // Delegated Edit / Delete / Copy across lists
     document.addEventListener("click", (e) => {
       const t = e.target;
 
@@ -1914,6 +2458,32 @@
         renderSessionCopySelect();
         renderHistory();
         showToast("Workout deleted.");
+      } else if (t.dataset.editCardio) {
+        const c = state.cardio.find((x) => x.id === t.dataset.editCardio);
+        if (!c) return;
+        editingCardioId = c.id;
+        setCardioMode(c.mode || "steady");
+        document.getElementById("cardio-date").value = c.date;
+        document.getElementById("cardio-duration").value = c.duration || "";
+        document.getElementById("cardio-activity").value = c.activity || "Walk / Treadmill";
+        document.getElementById("cardio-steps").value = c.steps || "";
+        document.getElementById("cardio-speed").value = c.speed || "";
+        document.getElementById("cardio-reps").value = c.reps || "5";
+        document.getElementById("cardio-peak-hr").value = c.peakHR || "";
+        document.getElementById("cardio-rec-hr").value = c.recHR || "";
+        document.getElementById("cardio-notes").value = c.notes || "";
+        document.getElementById("editing-cardio-badge").classList.remove("hidden");
+        document.getElementById("btn-cancel-edit-cardio").classList.remove("hidden");
+        document.getElementById("btn-save-cardio").textContent = "Update Cardio Log";
+        switchTab("cardio");
+        renderLiveCardioPreview();
+      } else if (t.dataset.delCardio) {
+        if (!confirm("Delete this cardio log?")) return;
+        state.cardio = state.cardio.filter((x) => x.id !== t.dataset.delCardio);
+        saveState();
+        renderCardioTab();
+        renderHistory();
+        showToast("Cardio log deleted.");
       } else if (t.dataset.editVitals) {
         const v = state.vitals.find((x) => x.id === t.dataset.editVitals);
         if (!v) return;
@@ -1954,6 +2524,7 @@
         document.querySelectorAll("#sleep-quality-row .qual-btn").forEach((x) => {
           x.classList.toggle("active", Number(x.dataset.q) === sleepQualitySelection);
         });
+        updateSleepQualityDesc(sleepQualitySelection);
         document.getElementById("editing-sleep-badge").classList.remove("hidden");
         document.getElementById("btn-cancel-edit-sleep").classList.remove("hidden");
         document.getElementById("btn-save-sleep").textContent = "Update Sleep Log";
@@ -1974,6 +2545,7 @@
 
   function renderAll() {
     renderGymTab();
+    renderCardioTab();
     renderVitalsTab();
     renderProfileTab();
     renderSleepTab();
@@ -1989,6 +2561,7 @@
 
   applyTheme(state.settings.theme);
   updateOnlineStatus();
+  updateTimerVisibility();
   bindEvents();
   renderAll();
 })();
