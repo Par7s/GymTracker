@@ -652,6 +652,12 @@
               <div class="ex-name">${escapeHtml(ex.name)}</div>
               <div class="ex-last">${escapeHtml(lastText)}</div>
             </div>
+            <div class="ex-actions">
+              <button type="button" class="ex-move" data-action="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="Move up" aria-label="Move up">&uarr;</button>
+              <button type="button" class="ex-move" data-action="down" data-idx="${idx}" ${idx === exercises.length - 1 ? "disabled" : ""} title="Move down" aria-label="Move down">&darr;</button>
+              <button type="button" class="ex-remove" data-action="remove" data-idx="${idx}" title="Remove exercise" aria-label="Remove exercise">&times;</button>
+            </div>
+          </div>
             <button type="button" class="ex-remove" data-action="remove" data-idx="${idx}" title="Remove exercise">&times;</button>
           </div>
           <div class="ex-inputs">
