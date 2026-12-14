@@ -257,10 +257,21 @@
     } catch { /* ignore */ }
   }
 
-  function notifyTimerDone() {
+function notifyTimerDone() {
     try {
       if (navigator.vibrate) {
         navigator.vibrate([1050, 200, 1050]);
+      }
+      if ("Notification" in window && Notification.permission === "granted" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.ready.then((reg) => {
+          reg.showNotification("Rest Complete!", {
+            body: "Time for your next set.",
+            icon: "./icon-192.png",
+            tag: "ironvital-rest",
+            renotify: true,
+            vibrate: [400, 150, 400]
+          });
+        }).catch(() => {});
       }
       if (sharedAudioCtx) {
         if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
@@ -276,13 +287,12 @@
           osc.stop(now + offset + 0.18);
         });
       }
-    } catch { /* ignore audio errors */ }
+    } catch { /* ignore */ }
 
     const bar = document.getElementById("timer-bar");
     bar.classList.add("timer-done");
     setTimeout(() => bar.classList.remove("timer-done"), 2000);
   }
-
   function updateTimerVisibility() {
     const isRunning = timerEndAt > 0;
     document.getElementById("timer-bar").classList.toggle("hidden", activeTab !== "gym" && !isRunning);
@@ -310,7 +320,23 @@
     updateTimerDisplay();
     timerInterval = setInterval(updateTimerDisplay, 250);
   }
-
+function startTimer(seconds) {
+    unlockAudio();
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.ready.then((reg) => {
+        reg.getNotifications({ tag: "ironvital-rest" }).then((list) => list.forEach((n) => n.close()));
+      }).catch(() => {});
+    }
+    timerEndAt = Date.now() + seconds * 1000;
+    clearInterval(timerInterval);
+    document.getElementById("btn-timer-stop").classList.remove("hidden");
+    updateTimerVisibility();
+    updateTimerDisplay();
+    timerInterval = setInterval(updateTimerDisplay, 250);
+  }
   function stopTimer(finished = false) {
     clearInterval(timerInterval);
     timerInterval = null;
