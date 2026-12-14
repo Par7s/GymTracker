@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironvital-cache-v10";
+const CACHE_NAME = "ironvital-cache-v9";
 
 const CORE_ASSETS = [
   "./",
@@ -16,14 +16,13 @@ const OPTIONAL_ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
-  // Opt out of Chrome Android's ServiceWorkerAutoPreload (prevents blank screen on Chrome 143+)
   if (typeof event.addRoutes === "function" && typeof URLPattern !== "undefined") {
     try {
       event.addRoutes({
         condition: { urlPattern: new URLPattern({}) },
         source: "fetch-event"
       });
-    } catch { /* ignore if unsupported */ }
+    } catch { /* ignore */ }
   }
 
   event.waitUntil(
@@ -46,20 +45,27 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const url = new URL(event.request.url);
+  const isSameOrigin = url.origin === self.location.origin;
 
-  // Network-first for HTML page navigations, with offline cache fallback
-  if (event.request.mode === "navigate") {
+  // Network-first for HTML, CSS, JS, and Manifest so GitHub edits update automatically online
+  if (
+    event.request.mode === "navigate" ||
+    (isSameOrigin && /\.(html|css|js|webmanifest)$/i.test(url.pathname))
+  ) {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
           if (res && res.status === 200) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+            const key = event.request.mode === "navigate" ? "./index.html" : event.request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
           }
           return res;
         })
         .catch(async () => {
-          const cached = await caches.match("./index.html");
+          const fallbackKey = event.request.mode === "navigate" ? "./index.html" : event.request;
+          const cached = await caches.match(fallbackKey);
           return cached || new Response("Offline and not cached yet.", {
             status: 503,
             headers: { "Content-Type": "text/plain" }
@@ -69,7 +75,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first for CSS/JS/icons/SheetJS
+  // Cache-first for icons and SheetJS CDN
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
