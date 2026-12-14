@@ -260,7 +260,7 @@
   function notifyTimerDone() {
     try {
       if (navigator.vibrate) {
-        navigator.vibrate([350, 120, 350, 120, 450]);
+        navigator.vibrate([1050, 200, 1050]);
       }
       if (sharedAudioCtx) {
         if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
