@@ -1,10 +1,11 @@
 :root {
   --bg: #0b0f17;
   --surface: #131a26;
-  --surface-2: #1b2434;
-  --border: #273347;
+  --surface-2: #1a2333;
+  --surface-3: #222e42;
+  --border: #2c3a52;
   --text: #eef2f7;
-  --muted: #93a4bd;
+  --muted: #95a6bf;
   --accent: #10b981;
   --accent-dim: rgba(16, 185, 129, 0.16);
   --info: #38bdf8;
@@ -14,14 +15,15 @@
   --danger: #ef4444;
   --danger-dim: rgba(239, 68, 68, 0.16);
   --radius: 14px;
-  --nav-h: 64px;
+  --nav-h: 62px;
 }
 
 [data-theme="light"] {
-  --bg: #f3f6fa;
+  --bg: #f1f5f9;
   --surface: #ffffff;
-  --surface-2: #edf2f7;
-  --border: #d5dfec;
+  --surface-2: #f8fafc;
+  --surface-3: #e2e8f0;
+  --border: #cbd5e1;
   --text: #0f172a;
   --muted: #52637a;
   --accent: #059669;
@@ -58,6 +60,7 @@ body {
 .mt-md { margin-top: 14px; }
 .flex-1 { flex: 1; min-width: 0; }
 .full-width { width: 100%; }
+.text-center { text-align: center; }
 
 /* Header */
 .app-header {
@@ -124,6 +127,9 @@ body {
 
 /* Rest Timer */
 .timer-bar {
+  position: sticky;
+  top: 56px;
+  z-index: 25;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -131,6 +137,11 @@ body {
   padding: 8px 14px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
+  transition: background 0.25s ease;
+}
+.timer-bar.timer-done {
+  background: var(--accent-dim);
+  border-bottom-color: var(--accent);
 }
 .timer-left {
   display: flex;
@@ -138,14 +149,14 @@ body {
   gap: 8px;
 }
 .timer-label {
-  font-size: 0.75rem;
+  font-size: 0.76rem;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 700;
 }
 .timer-readout {
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  font-size: 0.98rem;
+  font-weight: 800;
+  font-size: 1.02rem;
   color: var(--accent);
 }
 .timer-btns {
@@ -213,7 +224,7 @@ body {
   min-width: 0;
 }
 .field > span {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--muted);
 }
@@ -250,9 +261,9 @@ body {
   gap: 6px;
 }
 .unit-toggle {
-  min-width: 48px;
+  min-width: 46px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-3);
   color: var(--info);
   border-radius: 10px;
   font-weight: 700;
@@ -302,7 +313,8 @@ body {
   color: var(--muted);
   font-size: 0.82rem;
 }
-.ghost-btn.small { min-height: 32px; padding: 5px 9px; font-size: 0.76rem; }
+.ghost-btn.small { min-height: 32px; padding: 5px 9px; font-size: 0.75rem; }
+.danger-text { color: var(--danger); border-color: var(--danger); }
 
 .danger-btn {
   min-height: 42px;
@@ -336,19 +348,27 @@ body {
   justify-content: center;
 }
 
-/* Exercise Cards */
+/* Clearer Boxed Exercise Cards */
 .exercise-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   margin-top: 12px;
 }
 
 .ex-card {
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 11px;
+  border: 1.5px solid var(--border);
+  border-left: 4px solid var(--info);
+  border-radius: 13px;
+  padding: 12px;
+  transition: border-color 0.2s ease, opacity 0.2s ease, background 0.2s ease;
+}
+
+.ex-card.is-done {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-dim), var(--surface-2));
 }
 
 .ex-top {
@@ -356,12 +376,14 @@ body {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  padding-bottom: 9px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
 }
 
 .ex-name {
-  font-weight: 700;
-  font-size: 0.96rem;
+  font-weight: 800;
+  font-size: 0.98rem;
 }
 
 .ex-last {
@@ -370,15 +392,6 @@ body {
   margin-top: 2px;
 }
 
-.ex-remove {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.2rem;
-  line-height: 1;
-  padding: 2px 6px;
-  cursor: pointer;
-}
 .ex-actions {
   display: flex;
   align-items: center;
@@ -386,39 +399,114 @@ body {
   flex-shrink: 0;
 }
 
-.ex-move {
+.ex-btn {
   width: 32px;
-  height: 30px;
+  height: 31px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-3);
   color: var(--text);
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
 }
-.ex-move:disabled {
-  opacity: 0.28;
+.ex-btn:disabled {
+  opacity: 0.25;
   cursor: default;
 }
-.ex-inputs {
-  display: grid;
-  grid-template-columns: 1.4fr 0.75fr 1fr;
-  gap: 8px;
+.ex-btn.done-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #042116;
+}
+.ex-btn.remove-btn {
+  color: var(--muted);
+  font-size: 1.1rem;
 }
 
-.ex-inputs .input {
+.ex-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.weight-stepper-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.step-btn {
+  min-width: 42px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text);
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.step-btn:active { opacity: 0.75; }
+
+.ex-card .input {
   background: var(--surface);
   min-height: 40px;
-  padding: 7px 8px;
-  font-size: 0.9rem;
+  padding: 7px 9px;
+  font-size: 0.94rem;
+}
+
+.ex-sets-reps {
+  display: grid;
+  grid-template-columns: 0.85fr 1.35fr;
+  gap: 8px;
 }
 
 .add-exercise-box {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px dashed var(--border);
+}
+
+/* Cardio Mode Toggle */
+.mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  background: var(--surface-2);
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.mode-btn {
+  border: none;
+  border-radius: 9px;
+  padding: 9px 8px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.mode-btn.active {
+  background: var(--accent);
+  color: #042116;
+}
+
+.cycling-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.stepper-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stepper-row .input {
+  background: var(--surface);
 }
 
 /* Pills & Alerts */
@@ -484,7 +572,7 @@ body {
   font-weight: 600;
 }
 .metric-val {
-  font-size: 1.08rem;
+  font-size: 1.06rem;
   font-weight: 800;
   margin-top: 3px;
 }
@@ -493,6 +581,41 @@ body {
   color: var(--muted);
   margin-top: 2px;
 }
+
+/* Volume & PR Wall */
+.volume-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.vol-tile {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 8px;
+  text-align: center;
+}
+.vol-muscle { font-size: 0.74rem; color: var(--muted); font-weight: 700; }
+.vol-sets { font-size: 1rem; font-weight: 800; color: var(--accent); margin-top: 2px; }
+
+.pr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.pr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+.pr-name { font-weight: 700; font-size: 0.88rem; }
+.pr-meta { font-size: 0.74rem; color: var(--muted); }
+.pr-val { font-weight: 800; font-size: 0.9rem; color: var(--accent); text-align: right; }
 
 /* Quality buttons */
 .quality-row {
@@ -561,15 +684,29 @@ body {
   margin: 14px 0;
 }
 
-/* Charts */
+/* Charts & Mobile Tap Readout */
 .chart-box {
   width: 100%;
   min-height: 165px;
+}
+.chart-readout {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--info);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  margin-bottom: 6px;
+  min-height: 28px;
 }
 .chart-svg {
   width: 100%;
   height: 175px;
   display: block;
+}
+.chart-hit {
+  cursor: pointer;
 }
 .chart-legend {
   display: flex;
@@ -610,7 +747,7 @@ body {
   transform: translateX(-50%) translateY(0);
 }
 
-/* Bottom Navigation */
+/* 7-Tab Bottom Navigation */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -618,7 +755,7 @@ body {
   right: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--surface);
@@ -633,15 +770,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  font-size: 0.68rem;
+  gap: 2px;
+  font-size: 0.63rem;
   font-weight: 600;
   cursor: pointer;
-  padding: 4px 2px;
+  padding: 4px 1px;
+  min-width: 0;
 }
 .nav-btn svg {
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
   fill: currentColor;
 }
 .nav-btn.active {
