@@ -102,26 +102,83 @@
 
         <div id="exercise-cards" class="exercise-list"></div>
 
-        <div class="add-exercise-box">
+<div class="add-exercise-box">
           <h3>Add Exercise</h3>
           <div class="row-gap">
             <select id="quick-add-select" class="input flex-1">
-              <option value="">Quick-pick common exercise...</option>
-              <option value="Bench Press">Bench Press</option>
-              <option value="Overhead Press">Overhead Press</option>
-              <option value="Squat">Squat</option>
-              <option value="Romanian Deadlift">Romanian Deadlift</option>
-              <option value="Leg Press">Leg Press</option>
-              <option value="Leg Curl">Leg Curl</option>
-              <option value="Calf Raise">Calf Raise</option>
-              <option value="Dips">Dips</option>
-              <option value="Face Pull">Face Pull</option>
-              <option value="Hammer Curl">Hammer Curl</option>
+              <option value="">Quick-pick exercise by area...</option>
+              <optgroup label="Chest">
+                <option value="Incline Bench Press">Incline Bench Press</option>
+                <option value="Bench Press">Bench Press</option>
+                <option value="Incline Dumbbell Press">Incline Dumbbell Press</option>
+                <option value="Dumbbell Chest Press">Dumbbell Chest Press</option>
+                <option value="Chest Fly / Cable Fly">Chest Fly / Cable Fly</option>
+                <option value="Dips">Dips</option>
+                <option value="Push-Ups">Push-Ups</option>
+              </optgroup>
+              <optgroup label="Back">
+                <option value="Lat Pull Down">Lat Pull Down</option>
+                <option value="Cable Row">Cable Row</option>
+                <option value="Barbell Row">Barbell Row</option>
+                <option value="Dumbbell Row">Dumbbell Row</option>
+                <option value="Pull-Ups">Pull-Ups</option>
+                <option value="Face Pull">Face Pull</option>
+                <option value="Deadlift">Deadlift</option>
+                <option value="Dumbbell Shrugs">Dumbbell Shrugs</option>
+              </optgroup>
+              <optgroup label="Shoulders">
+                <option value="Lateral Raise">Lateral Raise</option>
+                <option value="Cable Lateral Raise">Cable Lateral Raise</option>
+                <option value="Overhead Press">Overhead Press</option>
+                <option value="Dumbbell Shoulder Press">Dumbbell Shoulder Press</option>
+                <option value="Arnold Press">Arnold Press</option>
+                <option value="Rear Delt Fly">Rear Delt Fly</option>
+              </optgroup>
+              <optgroup label="Arms">
+                <option value="Dumbbell Curl">Dumbbell Curl</option>
+                <option value="Barbell Curl">Barbell Curl</option>
+                <option value="Hammer Curl">Hammer Curl</option>
+                <option value="Preacher Curl">Preacher Curl</option>
+                <option value="Cable Curl">Cable Curl</option>
+                <option value="Pushdown Bar">Pushdown Bar</option>
+                <option value="Overhead Tricep Extension">Overhead Tricep Extension</option>
+                <option value="Skull Crushers">Skull Crushers</option>
+              </optgroup>
+              <optgroup label="Legs">
+                <option value="Squat">Squat</option>
+                <option value="Leg Press">Leg Press</option>
+                <option value="Romanian Deadlift">Romanian Deadlift</option>
+                <option value="Leg Extension">Leg Extension</option>
+                <option value="Leg Curl">Leg Curl</option>
+                <option value="Bulgarian Split Squat">Bulgarian Split Squat</option>
+                <option value="Walking Lunges">Walking Lunges</option>
+                <option value="Hip Thrust">Hip Thrust</option>
+                <option value="Calf Raise">Calf Raise</option>
+              </optgroup>
+              <optgroup label="Core">
+                <option value="Hanging Leg Raise">Hanging Leg Raise</option>
+                <option value="Cable Crunch">Cable Crunch</option>
+                <option value="Plank">Plank</option>
+                <option value="Russian Twist">Russian Twist</option>
+              </optgroup>
             </select>
             <button type="button" class="secondary-btn" id="btn-quick-add">Add</button>
           </div>
+
           <div class="row-gap mt-sm">
             <input type="text" id="custom-exercise-input" class="input flex-1" placeholder="Or type custom exercise name..." />
+          </div>
+          <div class="row-gap mt-sm">
+            <select id="custom-exercise-muscle" class="input flex-1" aria-label="Target Muscle Area">
+              <option value="">Target Area: Auto-detect</option>
+              <option value="Chest">Target: Chest</option>
+              <option value="Back">Target: Back</option>
+              <option value="Shoulders">Target: Shoulders</option>
+              <option value="Arms">Target: Arms</option>
+              <option value="Legs">Target: Legs</option>
+              <option value="Core">Target: Core</option>
+              <option value="Other">Target: Other</option>
+            </select>
             <button type="button" class="secondary-btn" id="btn-add-custom">Custom +</button>
           </div>
         </div>
