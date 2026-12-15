@@ -16,6 +16,7 @@
   <script defer src="./app.js"></script>
 </head>
 <body>
+  <canvas id="weather-fx" class="weather-fx hidden" aria-hidden="true"></canvas>
   <header class="app-header">
     <div class="header-left">
       <div class="brand-row">
@@ -543,7 +544,21 @@
               </select>
             </label>
           </div>
-
+<div class="grid-2 mt-sm">
+            <label class="field">
+              <span>Weather City (Rain FX)</span>
+              <input type="text" id="prof-city" class="input" placeholder="Cebu City" />
+            </label>
+            <label class="field">
+              <span>Rain Animation</span>
+              <select id="prof-rain-fx" class="input">
+                <option value="auto">Auto (When Raining)</option>
+                <option value="preview">Always On (Test)</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint-text" id="prof-weather-status"></p>
           <button type="button" class="primary-btn full-width mt-md" id="btn-save-profile">Save Profile</button>
         </div>
       </div>
