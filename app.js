@@ -119,7 +119,8 @@ function makeDefaultDraft(unit = "lbs") {
         defaultWeightUnit: "lbs",
         lastBackupAt: 0,
         timerEndAt: 0,
-        timerTotalMs: 0
+        timerTotalMs: 0,
+        weatherCache: null
       },
       profile: {
         name: "",
@@ -133,7 +134,14 @@ function makeDefaultDraft(unit = "lbs") {
         neckCm: "",
         hipCm: "",
         activity: 1.55,
-        goal: "recomp"
+        goal: "recomp",
+        activity: 1.55,
+        goal: "recomp",
+        city: "Cebu City",
+        cityLat: 10.3157,
+        cityLon: 123.8854,
+        cityLabel: "Cebu City, Philippines",
+        rainFxMode: "auto"
       },
       draftWorkout: {
         date: getLocalDateISO(),
@@ -213,7 +221,185 @@ function makeDefaultDraft(unit = "lbs") {
       dot.title = "Offline (local storage active)";
     }
   }
+// -------------------- Hidden Ambient Weather Rain FX --------------------
+  const rainState = { rafId: null, drops: [], intensity: "none", running: false };
 
+  function resizeRainCanvas() {
+    const canvas = document.getElementById("weather-fx");
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+  }
+
+  function makeRainDrops(count, width, height) {
+    const drops = [];
+    for (let i = 0; i < count; i++) {
+      drops.push({
+        x: Math.random() * (width + 120) - 60,
+        y: Math.random() * height,
+        len: 12 + Math.random() * 14,
+        vy: 10 + Math.random() * 8,
+        vx: 1.4 + Math.random() * 1.1,
+        alpha: 0.16 + Math.random() * 0.24
+      });
+    }
+    return drops;
+  }
+
+  function startRainCanvas(intensity = "moderate") {
+    const canvas = document.getElementById("weather-fx");
+    if (!canvas) return;
+    if (rainState.running && rainState.intensity === intensity) return;
+
+    cancelAnimationFrame(rainState.rafId);
+    rainState.intensity = intensity;
+    rainState.running = true;
+    canvas.classList.remove("hidden");
+    resizeRainCanvas();
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const count = intensity === "heavy" ? 130 : intensity === "light" ? 48 : 85;
+    rainState.drops = makeRainDrops(count, canvas.width, canvas.height);
+
+    const ctx = canvas.getContext("2d");
+    const step = () => {
+      if (!rainState.running) return;
+      if (document.hidden) {
+        rainState.rafId = requestAnimationFrame(step);
+        return;
+      }
+
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const isLightTheme = document.documentElement.getAttribute("data-theme") === "light";
+      const rgb = isLightTheme ? "2, 132, 199" : "125, 211, 252";
+      ctx.lineWidth = (intensity === "heavy" ? 1.5 : 1.15) * dpr;
+      ctx.lineCap = "round";
+
+      for (const d of rainState.drops) {
+        ctx.strokeStyle = `rgba(${rgb}, ${d.alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x + d.vx * dpr * 1.6, d.y + d.len * dpr);
+        ctx.stroke();
+
+        d.x += d.vx * dpr;
+        d.y += d.vy * dpr;
+
+        if (d.y > h + 30) {
+          d.y = -30;
+          d.x = Math.random() * (w + 120) - 60;
+        }
+        if (d.x > w + 60) d.x = -40;
+      }
+
+      rainState.rafId = requestAnimationFrame(step);
+    };
+
+    rainState.rafId = requestAnimationFrame(step);
+  }
+
+  function stopRainCanvas() {
+    rainState.running = false;
+    rainState.intensity = "none";
+    cancelAnimationFrame(rainState.rafId);
+    const canvas = document.getElementById("weather-fx");
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      canvas.classList.add("hidden");
+    }
+  }
+
+  function parseRainIntensity(current) {
+    if (!current) return "none";
+    const code = Number(current.weather_code);
+    const rainAmt = Number(current.rain) || 0;
+    const showersAmt = Number(current.showers) || 0;
+    const precipAmt = Number(current.precipitation) || 0;
+    const totalWet = Math.max(rainAmt, showersAmt, precipAmt);
+
+    const heavyCodes = [65, 67, 82, 95, 96, 99];
+    const modCodes = [63, 81];
+    const lightCodes = [51, 53, 55, 56, 57, 61, 66, 80];
+
+    if (heavyCodes.includes(code) || totalWet >= 5) return "heavy";
+    if (modCodes.includes(code) || totalWet >= 1.5) return "moderate";
+    if (lightCodes.includes(code) || totalWet > 0) return "light";
+    return "none";
+  }
+
+  function applyRainFXFromState() {
+    const mode = state.profile.rainFxMode || "auto";
+    if (mode === "off") { stopRainCanvas(); return; }
+    if (mode === "preview") { startRainCanvas("moderate"); return; }
+
+    const cache = state.settings.weatherCache;
+    if (cache && Date.now() - cache.checkedAt < 45 * 60000 && cache.intensity !== "none") {
+      startRainCanvas(cache.intensity);
+    } else {
+      stopRainCanvas();
+    }
+  }
+
+  async function geocodeCity(cityName) {
+    const clean = cityName.trim();
+    if (!clean) return null;
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(clean)}&count=1&language=en&format=json`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hit = data?.results?.[0];
+    if (!hit) return null;
+    return {
+      lat: hit.latitude,
+      lon: hit.longitude,
+      label: [hit.name, hit.country].filter(Boolean).join(", ")
+    };
+  }
+
+  async function refreshWeather(force = false) {
+    if (state.profile.rainFxMode !== "auto") {
+      applyRainFXFromState();
+      return;
+    }
+    const cache = state.settings.weatherCache;
+    if (!force && cache && Date.now() - cache.checkedAt < 18 * 60000) {
+      applyRainFXFromState();
+      return;
+    }
+    if (!navigator.onLine) {
+      applyRainFXFromState();
+      return;
+    }
+
+    try {
+      const lat = state.profile.cityLat ?? 10.3157;
+      const lon = state.profile.cityLon ?? 123.8854;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,rain,showers,precipitation&timezone=auto`;
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      const intensity = parseRainIntensity(data?.current);
+      state.settings.weatherCache = {
+        checkedAt: Date.now(),
+        intensity,
+        code: data?.current?.weather_code ?? null
+      };
+      saveState();
+      applyRainFXFromState();
+      if (activeTab === "profile") renderProfileTab();
+    } catch {
+      applyRainFXFromState();
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    if (rainState.running) resizeRainCanvas();
+  });
   let wakeLock = null;
   async function toggleWakeLock() {
     const btn = document.getElementById("btn-wakelock");
@@ -409,6 +595,7 @@ function makeDefaultDraft(unit = "lbs") {
     if (document.visibilityState === "visible" && state.settings.timerEndAt > 0) {
       updateTimerDisplay();
     }
+    if (document.visibilityState === "visible") refreshWeather(false);
   });
 
   // -------------------- Navigation & Backup Nudge --------------------
@@ -1809,7 +1996,17 @@ function addExerciseToDraft(name, muscle = "") {
     document.getElementById("prof-activity").value = String(p.activity || 1.55);
     document.getElementById("prof-goal").value = p.goal || "recomp";
     document.getElementById("prof-hip-wrap").classList.toggle("hidden", p.sex !== "female");
-
+    document.getElementById("prof-city").value = p.city || "Cebu City";
+    document.getElementById("prof-rain-fx").value = p.rainFxMode || "auto";
+    const wc = state.settings.weatherCache;
+    const wText = p.rainFxMode === "off"
+      ? "Rain animation turned off."
+      : p.rainFxMode === "preview"
+        ? "Preview mode active (always raining)."
+        : wc
+          ? `${p.cityLabel || p.city || "Cebu City"} • ${wc.intensity === "none" ? "No rain right now" : `Raining (${wc.intensity})`}`
+          : `${p.cityLabel || "Cebu City, Philippines"} • Checking weather...`;
+    document.getElementById("prof-weather-status").textContent = wText;
     const goalNames = { cut: "Cut", recomp: "Recomp", maintain: "Maintain", bulk: "Bulk" };
     document.getElementById("profile-summary-line").textContent =
       `Age ${p.age} • ${p.heightCm} cm • ${p.weightVal} ${p.weightUnit} • ${goalNames[p.goal] || p.goal}`;
@@ -1829,7 +2026,7 @@ function addExerciseToDraft(name, muscle = "") {
     renderProfileMetrics();
   }
 
-  function saveProfile() {
+async function saveProfile() {
     const p = state.profile;
     p.name = document.getElementById("prof-name").value.trim();
     p.age = Number(document.getElementById("prof-age").value) || 26;
@@ -1844,9 +2041,30 @@ function addExerciseToDraft(name, muscle = "") {
     p.goal = document.getElementById("prof-goal").value;
     state.settings.defaultWeightUnit = document.getElementById("prof-pref-unit").value;
 
+    const newCity = document.getElementById("prof-city").value.trim() || "Cebu City";
+    const cityChanged = newCity.toLowerCase() !== (p.city || "Cebu City").toLowerCase();
+    p.city = newCity;
+    p.rainFxMode = document.getElementById("prof-rain-fx").value || "auto";
+
+    if (cityChanged) {
+      try {
+        const geo = await geocodeCity(newCity);
+        if (geo) {
+          p.cityLat = geo.lat;
+          p.cityLon = geo.lon;
+          p.cityLabel = geo.label;
+        } else {
+          showToast(`Could not find "${newCity}" — kept previous location.`);
+        }
+      } catch {
+        showToast("Offline — city lookup skipped.");
+      }
+    }
+
     profileFormOpen = false;
     saveState();
     renderProfileTab();
+    refreshWeather(true);
     showToast("Profile & targets updated!");
   }
 
@@ -2983,4 +3201,6 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
   bindEvents();
   renderAll();
   restoreTimerIfRunning();
+  refreshWeather(false);
+  setInterval(() => refreshWeather(false), 20 * 60000);
 })();
