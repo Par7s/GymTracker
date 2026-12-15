@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0f17" />
+  <meta name="theme-color" content="#090b10" />
   <meta name="description" content="Personal strength training, cardio, blood pressure, weight, body composition, and sleep tracker with Excel export." />
   <title>IronVital — Strength & Health Tracker</title>
 
@@ -32,17 +32,22 @@
     </div>
   </header>
 
-  <!-- Rest Timer Bar (shows on Gym tab or whenever countdown is active) -->
+  <!-- Rest Timer Bar (shows on Gym tab or whenever active/ringing) -->
   <div class="timer-bar" id="timer-bar">
-    <div class="timer-left">
-      <span class="timer-label">Rest</span>
-      <span class="timer-readout" id="timer-display">00:00</span>
+    <div class="timer-row">
+      <div class="timer-left">
+        <span class="timer-label" id="timer-status-text">Rest</span>
+        <span class="timer-readout" id="timer-display">00:00</span>
+      </div>
+      <div class="timer-btns">
+        <button type="button" class="chip-btn" data-timer="60">60s</button>
+        <button type="button" class="chip-btn" data-timer="90">90s</button>
+        <button type="button" class="chip-btn" data-timer="120">2m</button>
+        <button type="button" class="chip-btn danger-chip hidden" id="btn-timer-stop">Stop</button>
+      </div>
     </div>
-    <div class="timer-btns">
-      <button type="button" class="chip-btn" data-timer="60">60s</button>
-      <button type="button" class="chip-btn" data-timer="90">90s</button>
-      <button type="button" class="chip-btn" data-timer="120">2m</button>
-      <button type="button" class="chip-btn danger-chip hidden" id="btn-timer-stop">Stop</button>
+    <div class="timer-track">
+      <div class="timer-fill" id="timer-progress-fill"></div>
     </div>
   </div>
 
@@ -84,6 +89,17 @@
           </label>
         </div>
 
+        <!-- Session Progress Bar -->
+        <div class="session-prog-wrap mt-md">
+          <div class="prog-label-row">
+            <span>Session Progress</span>
+            <span id="gym-progress-text">0 / 7 done</span>
+          </div>
+          <div class="prog-track">
+            <div class="prog-fill" id="gym-progress-fill"></div>
+          </div>
+        </div>
+
         <div id="exercise-cards" class="exercise-list"></div>
 
         <div class="add-exercise-box">
@@ -115,7 +131,9 @@
           <textarea id="workout-notes" class="input textarea" rows="3" placeholder="How did energy, pump, form, or joints feel today?"></textarea>
         </label>
 
-        <div class="row-gap mt-md">
+        <div class="session-summary-strip mt-sm" id="gym-session-summary"></div>
+
+        <div class="row-gap mt-sm">
           <button type="button" class="primary-btn flex-1" id="btn-save-workout">Save Workout Session</button>
           <button type="button" class="ghost-btn hidden" id="btn-cancel-edit-workout">Cancel Edit</button>
         </div>
@@ -124,6 +142,8 @@
 
     <!-- ==================== TAB 2: CARDIO & CYCLING ==================== -->
     <section class="tab-panel" id="tab-cardio">
+      <div class="card" id="cardio-goal-ring"></div>
+
       <div class="card">
         <div class="card-header-row">
           <h2>Log Cardio / Indoor Cycling</h2>
@@ -146,7 +166,6 @@
           </label>
         </div>
 
-        <!-- Steady Cardio Fields -->
         <div id="cardio-steady-fields" class="mt-sm">
           <div class="grid-3">
             <label class="field">
@@ -169,7 +188,6 @@
           </div>
         </div>
 
-        <!-- Indoor Cycling HIIT Fields -->
         <div id="cardio-cycling-fields" class="hidden mt-sm">
           <div class="cycling-box">
             <div class="field">
@@ -184,7 +202,6 @@
           </div>
         </div>
 
-        <!-- Heart Rate & 2-Min Recovery -->
         <div class="grid-2 mt-sm">
           <label class="field">
             <span>Peak Heart Rate (bpm)</span>
@@ -224,7 +241,28 @@
       <div class="card">
         <div class="card-header-row">
           <h2>Log Blood Pressure &amp; Weight</h2>
-          <span class="pill pill-info hidden" id="editing-vitals-badge">Editing Entry</span>
+          <div class="row-gap">
+            <button type="button" class="ghost-btn small" id="btn-toggle-bp-avg">Avg 2 Readings</button>
+            <span class="pill pill-info hidden" id="editing-vitals-badge">Editing</span>
+          </div>
+        </div>
+
+        <!-- Collapsible 2-Reading BP Averager -->
+        <div id="bp-averager-box" class="helper-box hidden">
+          <div class="card-header-row">
+            <h3>2-Reading BP Averager (1 min apart)</h3>
+          </div>
+          <div class="grid-3">
+            <input type="number" inputmode="numeric" id="bp1-sys" class="input" placeholder="R1 Sys" />
+            <input type="number" inputmode="numeric" id="bp1-dia" class="input" placeholder="R1 Dia" />
+            <input type="number" inputmode="numeric" id="bp1-pulse" class="input" placeholder="R1 HR" />
+          </div>
+          <div class="grid-3 mt-sm">
+            <input type="number" inputmode="numeric" id="bp2-sys" class="input" placeholder="R2 Sys" />
+            <input type="number" inputmode="numeric" id="bp2-dia" class="input" placeholder="R2 Dia" />
+            <input type="number" inputmode="numeric" id="bp2-pulse" class="input" placeholder="R2 HR" />
+          </div>
+          <button type="button" class="secondary-btn full-width mt-sm" id="btn-apply-bp-avg">Apply Average Below</button>
         </div>
 
         <div class="grid-2">
@@ -454,11 +492,16 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 6: TRENDS, PR WALL & VOLUME ==================== -->
+    <!-- ==================== TAB 6: TRENDS, 30D PROGRESS, PR WALL & VOLUME ==================== -->
     <section class="tab-panel" id="tab-trends">
       <div class="card">
         <h2>Readiness &amp; Weekly Snapshot</h2>
         <div id="trends-snapshot" class="metrics-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>30-Day Progress Digest</h2>
+        <div id="trends-30d-card" class="metrics-grid"></div>
       </div>
 
       <div class="card">
@@ -502,6 +545,8 @@
 
     <!-- ==================== TAB 7: HISTORY & EXCEL EXPORT ==================== -->
     <section class="tab-panel" id="tab-export">
+      <div id="export-backup-nudge" class="alert-box warn hidden" style="margin-bottom:12px;"></div>
+
       <div class="card">
         <h2>Excel (.xlsx) Export &amp; Backups</h2>
         <p class="hint-text">Exports a multi-sheet Excel workbook: Workouts, Cardio, BP &amp; Weight, Sleep, and Profile Summary.</p>
@@ -542,36 +587,69 @@
     </section>
   </main>
 
+  <!-- Barbell Plate Calculator Modal -->
+  <div class="modal-backdrop hidden" id="plate-modal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="card-header-row">
+        <h2 id="plate-modal-title">Plate Calculator</h2>
+        <button type="button" class="ghost-btn small" id="btn-close-plates">Close</button>
+      </div>
+      <div class="grid-2">
+        <label class="field">
+          <span>Target Weight</span>
+          <div class="input-unit-wrap">
+            <input type="number" inputmode="decimal" step="0.5" id="plate-weight-input" class="input" />
+            <button type="button" class="unit-toggle" id="plate-unit-toggle">lbs</button>
+          </div>
+        </label>
+        <label class="field">
+          <span>Barbell</span>
+          <select id="plate-bar-select" class="input">
+            <option value="45">45 lbs Standard</option>
+            <option value="35">35 lbs Bar</option>
+            <option value="20">20 kg Olympic</option>
+            <option value="15">15 kg Bar</option>
+          </select>
+        </label>
+      </div>
+      <div class="plate-visual-wrap mt-md" id="plate-visual"></div>
+      <div class="plate-breakdown mt-sm" id="plate-breakdown"></div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <!-- 7-Tab Bottom Navigation -->
   <nav class="bottom-nav" aria-label="Main Tabs">
     <button type="button" class="nav-btn active" data-tab="gym">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h2v10H6V7zm10 0h2v10h-2V7zM3 9h2v6H3V9zm16 0h2v6h-2V9zM8 11h8v2H8v-2z"/></svg>
+      <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h2v10H6V7zm10 0h2v10h-2V7zM3 9h2v6H3V9zm16 0h2v6h-2V9zM8 11h8v2H8v-2z"/></svg></span>
       <span>Gym</span>
     </button>
     <button type="button" class="nav-btn" data-tab="cardio">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7z"/></svg>
+      <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7z"/></svg></span>
       <span>Cardio</span>
     </button>
     <button type="button" class="nav-btn" data-tab="vitals">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.5-9.5-9C.6 8.5 2.7 4.5 6.5 4.5c2 0 3.7 1 4.5 2.4.8-1.4 2.5-2.4 4.5-2.4 3.8 0 5.9 4 4 7.5C19 16.5 12 21 12 21zm-1-10.5L9.5 13H7v1.5h3.5l1-1.8 1.5 3.3 1.5-2.5H17V12h-3l-1 1.6-2-3.1z"/></svg>
+      <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.5-9.5-9C.6 8.5 2.7 4.5 6.5 4.5c2 0 3.7 1 4.5 2.4.8-1.4 2.5-2.4 4.5-2.4 3.8 0 5.9 4 4 7.5C19 16.5 12 21 12 21zm-1-10.5L9.5 13H7v1.5h3.5l1-1.8 1.5 3.3 1.5-2.5H17V12h-3l-1 1.6-2-3.1z"/></svg></span>
       <span>Vitals</span>
     </button>
     <button type="button" class="nav-btn" data-tab="sleep">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 3a9 9 0 1 0 8.5 12A7 7 0 0 1 12.5 3z"/></svg>
+      <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 3a9 9 0 1 0 8.5 12A7 7 0 0 1 12.5 3z"/></svg></span>
       <span>Sleep</span>
     </button>
     <button type="button" class="nav-btn" data-tab="profile">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z"/></svg>
+      <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z"/></svg></span>
       <span>Profile</span>
     </button>
     <button type="button" class="nav-btn" data-tab="trends">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z"/></svg>
+      <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z"/></svg></span>
       <span>Trends</span>
     </button>
     <button type="button" class="nav-btn" data-tab="export">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zm7-18v11.17l3.59-3.58L17 11l-5 5-5-5 1.41-1.41L11 13.17V2h1z"/></svg>
+      <span class="nav-icon-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5v2zm7-18v11.17l3.59-3.58L17 11l-5 5-5-5 1.41-1.41L11 13.17V2h1z"/></svg>
+        <span class="nav-badge-dot hidden" id="nav-export-dot"></span>
+      </span>
       <span>Export</span>
     </button>
   </nav>
