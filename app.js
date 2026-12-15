@@ -79,13 +79,15 @@
     return weight * (1 + reps / 30);
   }
 
-  function getMuscleGroup(name) {
+function getMuscleGroup(name) {
     const n = String(name || "").toLowerCase();
-    if (/bench|chest|dip|fly|pushup|push-up|pec/.test(n)) return "Chest";
-    if (/lat|row|pull|chin|deadlift|face pull|shrug|back/.test(n)) return "Back";
-    if (/lateral|overhead|shoulder|ohp|arnold|delt/.test(n)) return "Shoulders";
-    if (/curl|pushdown|tricep|bicep|skull|extension/.test(n)) return "Arms";
-    if (/squat|leg|rdl|romanian|lunge|calf|hamstring|quad|thrust/.test(n)) return "Legs";
+    if (/crunch|plank|\babs?\b|\bcore\b|russian twist|leg raise|sit-?up/.test(n)) return "Core";
+    if (/lateral|upright row|rear delt|arnold|shoulder|ohp|overhead press|\bdelt/.test(n)) return "Shoulders";
+    if (/squat|\bleg|rdl|romanian|lunge|calf|calves|hamstring|quad|glute|thrust/.test(n)) return "Legs";
+    if (/tricep|bicep|curl|pushdown|skull|extension|\barm/.test(n)) return "Arms";
+    if (/bench|chest|\bdip|\bfly|pec|push-?up/.test(n)) return "Chest";
+    if (/\blat\b|lat pull|pulldown|row|pull-?up|chin|deadlift|face pull|shrug|back/.test(n)) return "Back";
+    if (/press/.test(n)) return "Chest";
     return "Other";
   }
 
@@ -98,9 +100,10 @@
   }
 
   // -------------------- State Management --------------------
-  function makeDefaultDraft(unit = "lbs") {
+function makeDefaultDraft(unit = "lbs") {
     return DEFAULT_EXERCISES.map((name) => ({
       name,
+      muscle: getMuscleGroup(name),
       weight: "",
       unit,
       sets: 3,
@@ -1015,7 +1018,7 @@
         : "No previous log yet";
       const unit = ex.unit || "lbs";
       const stepAmt = unit === "kg" ? 2.5 : 5;
-      const muscle = getMuscleGroup(ex.name);
+      const muscle = ex.muscle || getMuscleGroup(ex.name);
 
       return `
         <div class="ex-card ${ex.done ? "is-done" : ""}" data-idx="${idx}">
@@ -1023,7 +1026,7 @@
             <div>
               <div class="ex-title-row">
                 <span class="ex-name">${escapeHtml(ex.name)}</span>
-                <span class="muscle-tag">${escapeHtml(muscle)}</span>
+                <button type="button" class="muscle-tag" data-action="cycle-muscle" data-idx="${idx}" title="Tap to change target area">${escapeHtml(muscle)}</button>
               </div>
               <div class="ex-last">${escapeHtml(lastText)}</div>
             </div>
@@ -1135,12 +1138,13 @@
     renderExerciseCards();
   }
 
-  function addExerciseToDraft(name) {
+function addExerciseToDraft(name, muscle = "") {
     const clean = name.trim();
     if (!clean) return;
     const last = getLastExerciseRecord(clean);
     state.draftWorkout.exercises.push({
       name: clean,
+      muscle: muscle || last?.muscle || getMuscleGroup(clean),
       weight: last ? last.weight : "",
       unit: last ? last.unit : state.settings.defaultWeightUnit,
       sets: last ? last.sets : 3,
@@ -1162,6 +1166,7 @@
       exercises: (found.exercises || []).map((ex) => ({
         name: ex.name,
         weight: ex.weight,
+        muscle: ex.muscle || getMuscleGroup(ex.name),
         unit: ex.unit || state.settings.defaultWeightUnit,
         sets: ex.sets,
         reps: ex.reps,
@@ -1206,6 +1211,7 @@
       return {
         name: ex.name.trim(),
         weight: wt,
+        muscle: ex.muscle || getMuscleGroup(ex.name),
         unit,
         sets: Math.max(1, parseInt(ex.sets, 10) || 1),
         reps: String(ex.reps || "0").trim()
@@ -2032,14 +2038,14 @@
       `;
 
       // Weekly Working Sets by Muscle Group
-      const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Other: 0 };
+const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0, Other: 0 };
       workouts7d.forEach((w) => {
         (w.exercises || []).forEach((ex) => {
-          const grp = getMuscleGroup(ex.name);
+          const grp = ex.muscle || getMuscleGroup(ex.name);
           muscleSets[grp] = (muscleSets[grp] || 0) + (Number(ex.sets) || 0);
         });
       });
-      const volKeys = ["Chest", "Back", "Shoulders", "Arms", "Legs"];
+      const volKeys = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core"];
       if (muscleSets.Other > 0) volKeys.push("Other");
       document.getElementById("trends-volume").innerHTML = volKeys.map((k) => `
         <div class="vol-tile">
@@ -2169,6 +2175,7 @@
           Date: w.date,
           Session_Label: w.title || "",
           Exercise: ex.name,
+          Target_Area: ex.muscle || getMuscleGroup(ex.name),
           Weight: wt,
           Unit: ex.unit || "lbs",
           Sets: ex.sets,
@@ -2512,6 +2519,12 @@
         renderExerciseCards();
       } else if (action === "plates") {
         openPlateModal(list[idx]);
+      } else if (action === "cycle-muscle") {
+        const areas = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Core", "Other"];
+        const cur = list[idx].muscle || getMuscleGroup(list[idx].name);
+        list[idx].muscle = areas[(areas.indexOf(cur) + 1) % areas.length];
+        saveState();
+        renderExerciseCards();
       } else if (btn.classList.contains("ex-unit")) {
         const cur = list[idx].unit || "lbs";
         list[idx].unit = cur === "lbs" ? "kg" : "lbs";
@@ -2554,14 +2567,17 @@
     document.getElementById("btn-quick-add").addEventListener("click", () => {
       const sel = document.getElementById("quick-add-select");
       if (!sel.value) return;
-      addExerciseToDraft(sel.value);
+      const optGroupLabel = sel.selectedOptions[0]?.parentElement?.label || "";
+      addExerciseToDraft(sel.value, optGroupLabel);
       sel.value = "";
     });
     document.getElementById("btn-add-custom").addEventListener("click", () => {
       const inp = document.getElementById("custom-exercise-input");
+      const muscleSel = document.getElementById("custom-exercise-muscle");
       if (!inp.value.trim()) return;
-      addExerciseToDraft(inp.value);
+      addExerciseToDraft(inp.value, muscleSel.value);
       inp.value = "";
+      muscleSel.value = "";
     });
 
     document.getElementById("session-copy-select").addEventListener("change", (e) => {
@@ -2583,6 +2599,7 @@
         exercises: state.draftWorkout.exercises.map((ex) => ({
           name: ex.name,
           weight: ex.weight,
+          muscle: ex.muscle || getMuscleGroup(ex.name),
           unit: ex.unit || state.settings.defaultWeightUnit,
           sets: ex.sets,
           reps: ex.reps
