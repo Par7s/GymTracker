@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironvital-cache-v9";
+const CACHE_NAME = "ironvital-cache-v12";
 
 const CORE_ASSETS = [
   "./",
@@ -46,9 +46,13 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);
+
+  // Never cache live weather API calls
+  if (url.hostname.endsWith("open-meteo.com")) return;
+
   const isSameOrigin = url.origin === self.location.origin;
 
-  // Network-first for HTML, CSS, JS, and Manifest so GitHub edits update automatically online
+  // Network-first for HTML, CSS, JS, and Manifest
   if (
     event.request.mode === "navigate" ||
     (isSameOrigin && /\.(html|css|js|webmanifest)$/i.test(url.pathname))
