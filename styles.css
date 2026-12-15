@@ -517,6 +517,9 @@ body {
   border-radius: 999px;
   background: var(--indigo-dim);
   color: var(--indigo);
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .ex-last {
