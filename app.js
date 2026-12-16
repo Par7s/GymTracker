@@ -471,21 +471,19 @@
     }
   }
 
-  function parseRainInfo(current) {
+function parseRainInfo(current) {
     if (!current) return { intensity: "none", isStorm: false };
     const code = Number(current.weather_code);
     const totalWet = Math.max(Number(current.rain) || 0, Number(current.showers) || 0, Number(current.precipitation) || 0);
     const stormCodes = [95, 96, 99];
     const heavyCodes = [65, 67, 82, 95, 96, 99];
     const modCodes = [63, 81];
-    const lightCodes = [51, 53, 55, 56, 57, 61, 66, 80];
     const isStorm = stormCodes.includes(code);
     if (heavyCodes.includes(code) || totalWet >= 5) return { intensity: "heavy", isStorm };
     if (modCodes.includes(code) || totalWet >= 1.5) return { intensity: "moderate", isStorm };
-    if (lightCodes.includes(code) || totalWet > 0) return { intensity: "light", isStorm };
+    if (totalWet >= 0.3) return { intensity: "light", isStorm };
     return { intensity: "none", isStorm: false };
   }
-
   function applyRainFXFromState() {
     const mode = state.profile.rainFxMode || "auto";
     if (mode === "off") { stopRainCanvas(); return; }
@@ -512,7 +510,7 @@
   async function refreshWeather(force = false) {
     if (state.profile.rainFxMode !== "auto") { applyRainFXFromState(); return; }
     const cache = state.settings.weatherCache;
-    if (!force && cache && Date.now() - cache.checkedAt < 18 * 60000) { applyRainFXFromState(); return; }
+    if (!force && cache && Date.now() - cache.checkedAt < 3 * 60000) { applyRainFXFromState(); return; }
     if (!navigator.onLine) { applyRainFXFromState(); return; }
     try {
       const lat = state.profile.cityLat ?? 10.3157;
@@ -3225,6 +3223,6 @@
   renderGymTab();
   checkBackupNudge();
   restoreTimerIfRunning();
-  refreshWeather(false);
-  setInterval(() => refreshWeather(false), 20 * 60000);
+  refreshWeather(true);
+  setInterval(() => refreshWeather(false), 10 * 60000);
 })();
