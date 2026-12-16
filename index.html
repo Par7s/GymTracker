@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#090b10" />
+  <meta name="theme-color" content="#05070c" />
   <meta name="description" content="Personal strength training, cardio, blood pressure, weight, body composition, and sleep tracker with Excel export." />
   <title>IronVital — Strength & Health Tracker</title>
 
@@ -16,7 +16,10 @@
   <script defer src="./app.js"></script>
 </head>
 <body>
+  <!-- Ambient Layered Weather Rain & Celebration Confetti Canvases -->
   <canvas id="weather-fx" class="weather-fx hidden" aria-hidden="true"></canvas>
+  <canvas id="confetti-fx" class="confetti-fx hidden" aria-hidden="true"></canvas>
+
   <header class="app-header">
     <div class="header-left">
       <div class="brand-row">
@@ -90,7 +93,7 @@
           </label>
         </div>
 
-        <!-- Session Progress Bar -->
+        <!-- Animated Session Progress Bar -->
         <div class="session-prog-wrap mt-md">
           <div class="prog-label-row">
             <span>Session Progress</span>
@@ -103,7 +106,7 @@
 
         <div id="exercise-cards" class="exercise-list"></div>
 
-<div class="add-exercise-box">
+        <div class="add-exercise-box">
           <h3>Add Exercise</h3>
           <div class="row-gap">
             <select id="quick-add-select" class="input flex-1">
@@ -305,11 +308,8 @@
           </div>
         </div>
 
-        <!-- Collapsible 2-Reading BP Averager -->
         <div id="bp-averager-box" class="helper-box hidden">
-          <div class="card-header-row">
-            <h3>2-Reading BP Averager (1 min apart)</h3>
-          </div>
+          <h3>2-Reading BP Averager (1 min apart)</h3>
           <div class="grid-3">
             <input type="number" inputmode="numeric" id="bp1-sys" class="input" placeholder="R1 Sys" />
             <input type="number" inputmode="numeric" id="bp1-dia" class="input" placeholder="R1 Dia" />
@@ -446,7 +446,7 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 5: PERSONAL PROFILE (STREAMLINED) ==================== -->
+    <!-- ==================== TAB 5: PERSONAL PROFILE ==================== -->
     <section class="tab-panel" id="tab-profile">
       <div class="card">
         <h2>Health &amp; Targets Overview</h2>
@@ -544,7 +544,8 @@
               </select>
             </label>
           </div>
-<div class="grid-2 mt-sm">
+
+          <div class="grid-2 mt-sm">
             <label class="field">
               <span>Weather City (Rain FX)</span>
               <input type="text" id="prof-city" class="input" placeholder="Cebu City" />
@@ -559,16 +560,59 @@
             </label>
           </div>
           <p class="hint-text" id="prof-weather-status"></p>
+
           <button type="button" class="primary-btn full-width mt-md" id="btn-save-profile">Save Profile</button>
         </div>
       </div>
     </section>
 
-    <!-- ==================== TAB 6: TRENDS, 30D PROGRESS, PR WALL & VOLUME ==================== -->
+    <!-- ==================== TAB 6: TRENDS, HEATMAP, TABBED CHARTS & PR WALL ==================== -->
     <section class="tab-panel" id="tab-trends">
       <div class="card">
         <h2>Readiness &amp; Weekly Snapshot</h2>
         <div id="trends-snapshot" class="metrics-grid"></div>
+      </div>
+
+      <!-- 12-Week GitHub-Style Activity Heatmap -->
+      <div class="card">
+        <div class="card-header-row">
+          <h2>12-Week Consistency</h2>
+          <span class="pill pill-good" id="trends-heatmap-streak">0 active days</span>
+        </div>
+        <div id="trends-heatmap-grid" class="heatmap-grid"></div>
+        <div class="heatmap-legend mt-sm">
+          <span><i class="hm-dot hm-none"></i>Rest</span>
+          <span><i class="hm-dot hm-gym"></i>Gym</span>
+          <span><i class="hm-dot hm-cardio"></i>Cardio</span>
+          <span><i class="hm-dot hm-both"></i>Both</span>
+        </div>
+        <div class="chart-readout mt-sm" id="trends-heatmap-readout">Tap any square to inspect that day</div>
+      </div>
+
+      <!-- Unified Interactive Tabbed Chart Viewer -->
+      <div class="card">
+        <div class="card-header-row">
+          <h2>Interactive Charts</h2>
+          <div class="range-pills" id="chart-range-bar">
+            <button type="button" class="chip-btn active" data-chart-range="20">20</button>
+            <button type="button" class="chip-btn" data-chart-range="30d">30D</button>
+            <button type="button" class="chip-btn" data-chart-range="all">All</button>
+          </div>
+        </div>
+
+        <div class="filter-bar" id="chart-tab-bar">
+          <button type="button" class="chip-btn active" data-chart-tab="strength">Strength</button>
+          <button type="button" class="chip-btn" data-chart-tab="weight">Weight</button>
+          <button type="button" class="chip-btn" data-chart-tab="bp">BP</button>
+          <button type="button" class="chip-btn" data-chart-tab="cardio">Cardio HRR</button>
+          <button type="button" class="chip-btn" data-chart-tab="sleep">Sleep</button>
+        </div>
+
+        <div id="strength-select-wrap" class="mt-sm">
+          <select id="strength-chart-select" class="input compact-select full-width"></select>
+        </div>
+
+        <div id="trends-main-chart" class="chart-box mt-sm"></div>
       </div>
 
       <div class="card">
@@ -585,34 +629,6 @@
         <h2>Personal Records (PR Wall)</h2>
         <div id="trends-pr-wall" class="pr-list"></div>
       </div>
-
-      <div class="card">
-        <div class="card-header-row">
-          <h2>Strength Progression</h2>
-          <select id="strength-chart-select" class="input compact-select"></select>
-        </div>
-        <div id="chart-strength" class="chart-box"></div>
-      </div>
-
-      <div class="card">
-        <h2>Weight Trend</h2>
-        <div id="chart-weight" class="chart-box"></div>
-      </div>
-
-      <div class="card">
-        <h2>Blood Pressure Trend (mmHg)</h2>
-        <div id="chart-bp" class="chart-box"></div>
-      </div>
-
-      <div class="card">
-        <h2>Cardio 2-Min HR Recovery (bpm drop)</h2>
-        <div id="chart-cardio" class="chart-box"></div>
-      </div>
-
-      <div class="card">
-        <h2>Sleep Duration (hrs)</h2>
-        <div id="chart-sleep" class="chart-box"></div>
-      </div>
     </section>
 
     <!-- ==================== TAB 7: HISTORY & EXCEL EXPORT ==================== -->
@@ -621,7 +637,7 @@
 
       <div class="card">
         <h2>Excel (.xlsx) Export &amp; Backups</h2>
-        <p class="hint-text">Exports a multi-sheet Excel workbook: Workouts, Cardio, BP &amp; Weight, Sleep, and Profile Summary.</p>
+        <p class="hint-text">Exports a 6-sheet Excel workbook: Workouts, Cardio, BP &amp; Weight, Sleep, Profile Summary, and Personal Records.</p>
 
         <div class="stack-gap mt-sm">
           <button type="button" class="primary-btn full-width" id="btn-export-xlsx">Download Excel Workbook (.xlsx)</button>
