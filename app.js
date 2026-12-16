@@ -79,7 +79,7 @@
     return weight * (1 + reps / 30);
   }
 
-function getMuscleGroup(name) {
+  function getMuscleGroup(name) {
     const n = String(name || "").toLowerCase();
     if (/crunch|plank|\babs?\b|\bcore\b|russian twist|leg raise|sit-?up/.test(n)) return "Core";
     if (/lateral|upright row|rear delt|arnold|shoulder|ohp|overhead press|\bdelt/.test(n)) return "Shoulders";
@@ -100,7 +100,7 @@ function getMuscleGroup(name) {
   }
 
   // -------------------- State Management --------------------
-function makeDefaultDraft(unit = "lbs") {
+  function makeDefaultDraft(unit = "lbs") {
     return DEFAULT_EXERCISES.map((name) => ({
       name,
       muscle: getMuscleGroup(name),
@@ -133,8 +133,6 @@ function makeDefaultDraft(unit = "lbs") {
         waistCm: "",
         neckCm: "",
         hipCm: "",
-        activity: 1.55,
-        goal: "recomp",
         activity: 1.55,
         goal: "recomp",
         city: "Cebu City",
@@ -170,7 +168,11 @@ function makeDefaultDraft(unit = "lbs") {
           ...base.draftWorkout,
           ...(parsed.draftWorkout || {}),
           exercises: Array.isArray(parsed.draftWorkout?.exercises) && parsed.draftWorkout.exercises.length
-            ? parsed.draftWorkout.exercises.map((ex) => ({ done: false, ...ex }))
+            ? parsed.draftWorkout.exercises.map((ex) => ({
+                muscle: ex.muscle || getMuscleGroup(ex.name),
+                done: false,
+                ...ex
+              }))
             : base.draftWorkout.exercises
         },
         templates: Array.isArray(parsed.templates) ? parsed.templates : [],
@@ -194,20 +196,31 @@ function makeDefaultDraft(unit = "lbs") {
   let historyFilter = "all";
   let sleepQualitySelection = 3;
   let profileFormOpen = false;
+  let activeChartTab = "strength";
+  let activeChartRange = "20";
 
   function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  }
+
+  // Fresh date guard: if draft has no completed exercises, keep Session Date on today
+  if (
+    state.draftWorkout.date !== getLocalDateISO() &&
+    state.draftWorkout.exercises.every((ex) => !ex.done)
+  ) {
+    state.draftWorkout.date = getLocalDateISO();
+    saveState();
   }
 
   if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persist().catch(() => {});
   }
 
-  // -------------------- Theme, Network, Wake Lock & PWA Install --------------------
+  // -------------------- Theme & Online Status --------------------
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#090b10" : "#ffffff");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#05070c" : "#ffffff");
     document.getElementById("btn-theme").textContent = theme === "dark" ? "Light" : "Dark";
   }
 
@@ -221,8 +234,76 @@ function makeDefaultDraft(unit = "lbs") {
       dot.title = "Offline (local storage active)";
     }
   }
-// -------------------- Hidden Ambient Weather Rain FX --------------------
-  const rainState = { rafId: null, drops: [], intensity: "none", running: false };
+
+  // -------------------- Celebration Confetti Burst (PR / 100% Workout) --------------------
+  const confettiState = { rafId: null, particles: [], running: false };
+
+  function triggerConfetti() {
+    const canvas = document.getElementById("confetti-fx");
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(window.innerWidth * dpr);
+    canvas.height = Math.floor(window.innerHeight * dpr);
+    canvas.classList.remove("hidden");
+
+    const colors = ["#22d3a6", "#38bdf8", "#818cf8", "#facc15", "#f472b6"];
+    const w = canvas.width;
+    const h = canvas.height;
+
+    for (let i = 0; i < 65; i++) {
+      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.4;
+      const speed = (6 + Math.random() * 11) * dpr;
+      confettiState.particles.push({
+        x: w * (0.25 + Math.random() * 0.5),
+        y: h * 0.72,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 3 * dpr,
+        size: (4 + Math.random() * 4.5) * dpr,
+        color: colors[i % colors.length],
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.25,
+        life: 1
+      });
+    }
+
+    if (confettiState.running) return;
+    confettiState.running = true;
+    const ctx = canvas.getContext("2d");
+
+    const loop = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const next = [];
+      for (const p of confettiState.particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.34 * dpr;
+        p.vx *= 0.99;
+        p.rot += p.vrot;
+        p.life -= 0.014;
+        if (p.life > 0 && p.y < canvas.height + 40) {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.65);
+          ctx.restore();
+          next.push(p);
+        }
+      }
+      confettiState.particles = next;
+      if (next.length) {
+        confettiState.rafId = requestAnimationFrame(loop);
+      } else {
+        confettiState.running = false;
+        canvas.classList.add("hidden");
+      }
+    };
+    confettiState.rafId = requestAnimationFrame(loop);
+  }
+
+  // -------------------- 3-Depth Parallax Ambient Rain FX --------------------
+  const rainState = { rafId: null, drops: [], splashes: [], intensity: "none", isStorm: false, flashAlpha: 0, running: false };
 
   function resizeRainCanvas() {
     const canvas = document.getElementById("weather-fx");
@@ -235,31 +316,37 @@ function makeDefaultDraft(unit = "lbs") {
   function makeRainDrops(count, width, height) {
     const drops = [];
     for (let i = 0; i < count; i++) {
+      const layer = i % 3; // 0 = far mist, 1 = mid, 2 = near bright
+      const scale = layer === 0 ? 0.62 : layer === 1 ? 0.95 : 1.32;
       drops.push({
-        x: Math.random() * (width + 120) - 60,
+        layer,
+        x: Math.random() * (width + 160) - 80,
         y: Math.random() * height,
-        len: 12 + Math.random() * 14,
-        vy: 10 + Math.random() * 8,
-        vx: 1.4 + Math.random() * 1.1,
-        alpha: 0.16 + Math.random() * 0.24
+        len: (10 + Math.random() * 13) * scale,
+        vy: (8 + Math.random() * 7) * scale,
+        vx: (1.2 + Math.random() * 0.8) * scale,
+        alpha: layer === 0 ? 0.1 : layer === 1 ? 0.2 : 0.34,
+        lw: layer === 0 ? 0.85 : layer === 1 ? 1.15 : 1.55
       });
     }
     return drops;
   }
 
-  function startRainCanvas(intensity = "moderate") {
+  function startRainCanvas(intensity = "moderate", isStorm = false) {
     const canvas = document.getElementById("weather-fx");
     if (!canvas) return;
-    if (rainState.running && rainState.intensity === intensity) return;
+    if (rainState.running && rainState.intensity === intensity && rainState.isStorm === isStorm) return;
 
     cancelAnimationFrame(rainState.rafId);
     rainState.intensity = intensity;
+    rainState.isStorm = isStorm;
     rainState.running = true;
+    rainState.splashes = [];
     canvas.classList.remove("hidden");
     resizeRainCanvas();
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const count = intensity === "heavy" ? 130 : intensity === "light" ? 48 : 85;
+    const count = intensity === "heavy" ? 145 : intensity === "light" ? 55 : 95;
     rainState.drops = makeRainDrops(count, canvas.width, canvas.height);
 
     const ctx = canvas.getContext("2d");
@@ -274,27 +361,65 @@ function makeDefaultDraft(unit = "lbs") {
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
+      // Subtle distant storm glow on WMO thunderstorm codes
+      if (rainState.isStorm) {
+        if (rainState.flashAlpha <= 0 && Math.random() < 0.0022) {
+          rainState.flashAlpha = 0.11;
+        }
+        if (rainState.flashAlpha > 0) {
+          const grad = ctx.createLinearGradient(0, 0, 0, h * 0.45);
+          grad.addColorStop(0, `rgba(186, 230, 253, ${rainState.flashAlpha})`);
+          grad.addColorStop(1, "rgba(186, 230, 253, 0)");
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h * 0.45);
+          rainState.flashAlpha = Math.max(0, rainState.flashAlpha - 0.006);
+        }
+      }
+
       const isLightTheme = document.documentElement.getAttribute("data-theme") === "light";
       const rgb = isLightTheme ? "2, 132, 199" : "125, 211, 252";
-      ctx.lineWidth = (intensity === "heavy" ? 1.5 : 1.15) * dpr;
       ctx.lineCap = "round";
 
       for (const d of rainState.drops) {
+        ctx.lineWidth = d.lw * dpr;
         ctx.strokeStyle = `rgba(${rgb}, ${d.alpha})`;
         ctx.beginPath();
         ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x + d.vx * dpr * 1.6, d.y + d.len * dpr);
+        ctx.lineTo(d.x + d.vx * dpr * 1.65, d.y + d.len * dpr);
         ctx.stroke();
 
         d.x += d.vx * dpr;
         d.y += d.vy * dpr;
 
-        if (d.y > h + 30) {
+        if (d.y > h) {
+          if (d.layer === 2 && rainState.splashes.length < 24) {
+            rainState.splashes.push({
+              x: d.x,
+              y: h - 3 * dpr,
+              r: 1.5 * dpr,
+              maxR: (7 + Math.random() * 6) * dpr,
+              alpha: 0.28
+            });
+          }
           d.y = -30;
-          d.x = Math.random() * (w + 120) - 60;
+          d.x = Math.random() * (w + 160) - 80;
         }
-        if (d.x > w + 60) d.x = -40;
+        if (d.x > w + 70) d.x = -50;
       }
+
+      // Micro splash ripples at bottom edge
+      const nextSplashes = [];
+      for (const sp of rainState.splashes) {
+        ctx.strokeStyle = `rgba(${rgb}, ${sp.alpha})`;
+        ctx.lineWidth = 1 * dpr;
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.35, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        sp.r += 0.6 * dpr;
+        sp.alpha -= 0.018;
+        if (sp.alpha > 0 && sp.r < sp.maxR) nextSplashes.push(sp);
+      }
+      rainState.splashes = nextSplashes;
 
       rainState.rafId = requestAnimationFrame(step);
     };
@@ -305,6 +430,7 @@ function makeDefaultDraft(unit = "lbs") {
   function stopRainCanvas() {
     rainState.running = false;
     rainState.intensity = "none";
+    rainState.isStorm = false;
     cancelAnimationFrame(rainState.rafId);
     const canvas = document.getElementById("weather-fx");
     if (canvas) {
@@ -314,32 +440,31 @@ function makeDefaultDraft(unit = "lbs") {
     }
   }
 
-  function parseRainIntensity(current) {
-    if (!current) return "none";
+  function parseRainInfo(current) {
+    if (!current) return { intensity: "none", isStorm: false };
     const code = Number(current.weather_code);
-    const rainAmt = Number(current.rain) || 0;
-    const showersAmt = Number(current.showers) || 0;
-    const precipAmt = Number(current.precipitation) || 0;
-    const totalWet = Math.max(rainAmt, showersAmt, precipAmt);
+    const totalWet = Math.max(Number(current.rain) || 0, Number(current.showers) || 0, Number(current.precipitation) || 0);
 
+    const stormCodes = [95, 96, 99];
     const heavyCodes = [65, 67, 82, 95, 96, 99];
     const modCodes = [63, 81];
     const lightCodes = [51, 53, 55, 56, 57, 61, 66, 80];
 
-    if (heavyCodes.includes(code) || totalWet >= 5) return "heavy";
-    if (modCodes.includes(code) || totalWet >= 1.5) return "moderate";
-    if (lightCodes.includes(code) || totalWet > 0) return "light";
-    return "none";
+    const isStorm = stormCodes.includes(code);
+    if (heavyCodes.includes(code) || totalWet >= 5) return { intensity: "heavy", isStorm };
+    if (modCodes.includes(code) || totalWet >= 1.5) return { intensity: "moderate", isStorm };
+    if (lightCodes.includes(code) || totalWet > 0) return { intensity: "light", isStorm };
+    return { intensity: "none", isStorm: false };
   }
 
   function applyRainFXFromState() {
     const mode = state.profile.rainFxMode || "auto";
     if (mode === "off") { stopRainCanvas(); return; }
-    if (mode === "preview") { startRainCanvas("moderate"); return; }
+    if (mode === "preview") { startRainCanvas("moderate", false); return; }
 
     const cache = state.settings.weatherCache;
     if (cache && Date.now() - cache.checkedAt < 45 * 60000 && cache.intensity !== "none") {
-      startRainCanvas(cache.intensity);
+      startRainCanvas(cache.intensity, Boolean(cache.isStorm));
     } else {
       stopRainCanvas();
     }
@@ -383,10 +508,11 @@ function makeDefaultDraft(unit = "lbs") {
       const res = await fetch(url);
       if (!res.ok) return;
       const data = await res.json();
-      const intensity = parseRainIntensity(data?.current);
+      const { intensity, isStorm } = parseRainInfo(data?.current);
       state.settings.weatherCache = {
         checkedAt: Date.now(),
         intensity,
+        isStorm,
         code: data?.current?.weather_code ?? null
       };
       saveState();
@@ -400,6 +526,8 @@ function makeDefaultDraft(unit = "lbs") {
   window.addEventListener("resize", () => {
     if (rainState.running) resizeRainCanvas();
   });
+
+  // -------------------- Wake Lock & PWA Install --------------------
   let wakeLock = null;
   async function toggleWakeLock() {
     const btn = document.getElementById("btn-wakelock");
@@ -461,7 +589,6 @@ function makeDefaultDraft(unit = "lbs") {
       if (sharedAudioCtx) {
         if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
         const now = sharedAudioCtx.currentTime;
-        // Soft pleasant two-tone gym chime (A5 -> C#6)
         [
           { freq: 880, offset: 0 },
           { freq: 1108.73, offset: 0.2 }
@@ -479,7 +606,7 @@ function makeDefaultDraft(unit = "lbs") {
           osc.stop(now + offset + 0.36);
         });
       }
-    } catch { /* ignore audio errors */ }
+    } catch { /* ignore */ }
   }
 
   function updateTimerVisibility() {
@@ -496,8 +623,7 @@ function makeDefaultDraft(unit = "lbs") {
 
     isTimerRinging = true;
     chimeLoopCount = 0;
-    const bar = document.getElementById("timer-bar");
-    bar.classList.add("timer-done");
+    document.getElementById("timer-bar").classList.add("timer-done");
     document.getElementById("timer-status-text").textContent = "REST DONE (TAP TO STOP)";
     document.getElementById("timer-display").textContent = "00:00";
     document.getElementById("timer-progress-fill").style.width = "100%";
@@ -508,7 +634,7 @@ function makeDefaultDraft(unit = "lbs") {
     clearInterval(chimeLoopInterval);
     chimeLoopInterval = setInterval(() => {
       chimeLoopCount += 1;
-      if (chimeLoopCount >= 48) { // 2-minute safety auto-stop
+      if (chimeLoopCount >= 48) {
         stopTimer();
         return;
       }
@@ -529,9 +655,7 @@ function makeDefaultDraft(unit = "lbs") {
     const pct = Math.max(0, Math.min(100, (remMs / total) * 100));
     document.getElementById("timer-progress-fill").style.width = `${pct}%`;
 
-    if (remMs <= 0) {
-      enterTimerDoneState();
-    }
+    if (remMs <= 0) enterTimerDoneState();
   }
 
   function startTimer(seconds) {
@@ -592,10 +716,10 @@ function makeDefaultDraft(unit = "lbs") {
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && state.settings.timerEndAt > 0) {
-      updateTimerDisplay();
+    if (document.visibilityState === "visible") {
+      if (state.settings.timerEndAt > 0) updateTimerDisplay();
+      refreshWeather(false);
     }
-    if (document.visibilityState === "visible") refreshWeather(false);
   });
 
   // -------------------- Navigation & Backup Nudge --------------------
@@ -642,7 +766,7 @@ function makeDefaultDraft(unit = "lbs") {
     if (tabName === "sleep") renderSleepTab();
   }
 
-  // -------------------- Health & Fitness Calculations --------------------
+  // -------------------- Sorting & Health Calculations --------------------
   function getSortedVitalsDesc() {
     return [...state.vitals].sort((a, b) =>
       `${b.date}T${b.time || "00:00"}`.localeCompare(`${a.date}T${a.time || "00:00"}`)
@@ -1079,7 +1203,7 @@ function makeDefaultDraft(unit = "lbs") {
     return alerts;
   }
 
-  // -------------------- TAB 1: GYM & PLATE CALCULATOR --------------------
+  // -------------------- TAB 1: GYM, OVERLOAD DELTA & PLATES --------------------
   function getLastExerciseRecord(exerciseName) {
     const target = exerciseName.trim().toLowerCase();
     const sorted = getSortedWorkoutsDesc();
@@ -1109,6 +1233,7 @@ function makeDefaultDraft(unit = "lbs") {
           if (!prs[key]) {
             prs[key] = {
               name: ex.name.trim(),
+              muscle: ex.muscle || getMuscleGroup(ex.name),
               bestWeight: round1(normWt),
               bestWeightDate: w.date,
               best1RM: round1(est1rm),
@@ -1128,6 +1253,29 @@ function makeDefaultDraft(unit = "lbs") {
         });
       });
     return prs;
+  }
+
+  function getOverloadBadge(ex, last, allPRs) {
+    const wt = Number(ex.weight) || 0;
+    if (wt <= 0) return null;
+    const unit = ex.unit || "lbs";
+    const prefUnit = state.settings.defaultWeightUnit || "lbs";
+    const normWt = round1(prefUnit === "lbs" ? toLbs(wt, unit) : toKg(wt, unit));
+    const pr = allPRs[ex.name.trim().toLowerCase()];
+
+    if (pr && normWt > pr.bestWeight) {
+      return { text: "NEW WT PR!", cls: "is-pr" };
+    }
+    if (!last || !(Number(last.weight) > 0)) return null;
+
+    const curReps = parseReps(ex.reps, ex.sets).totalReps;
+    const lastReps = parseReps(last.reps, last.sets).totalReps;
+    const lastNormWt = prefUnit === "lbs" ? toLbs(Number(last.weight), last.unit || "lbs") : toKg(Number(last.weight), last.unit || "lbs");
+    const diffVol = Math.round(normWt * curReps - lastNormWt * lastReps);
+
+    if (diffVol > 0) return { text: `+${diffVol.toLocaleString()} vol ↑`, cls: "is-up" };
+    if (diffVol === 0) return { text: "Matched", cls: "is-match" };
+    return { text: `${diffVol.toLocaleString()} vol`, cls: "is-down" };
   }
 
   function updateGymProgressAndVolume() {
@@ -1153,6 +1301,19 @@ function makeDefaultDraft(unit = "lbs") {
     });
     document.getElementById("gym-session-summary").textContent =
       `${total} exercises • ${totalSets} total sets • ${Math.round(totalVol).toLocaleString()} ${prefUnit} volume`;
+  }
+
+  function updateCardOverloadBadge(idx) {
+    const card = document.querySelector(`.ex-card[data-idx="${idx}"]`);
+    const ex = state.draftWorkout.exercises[idx];
+    if (!card || !ex) return;
+    const slot = card.querySelector(".ex-overload-slot");
+    if (!slot) return;
+    const last = getLastExerciseRecord(ex.name);
+    const badge = getOverloadBadge(ex, last, computeExercisePRs());
+    slot.innerHTML = badge
+      ? `<span class="overload-badge ${badge.cls}">${escapeHtml(badge.text)}</span>`
+      : "";
   }
 
   function renderSessionCopySelect() {
@@ -1198,6 +1359,7 @@ function makeDefaultDraft(unit = "lbs") {
       return;
     }
 
+    const allPRs = computeExercisePRs();
     container.innerHTML = exercises.map((ex, idx) => {
       const last = getLastExerciseRecord(ex.name);
       const lastText = last
@@ -1206,6 +1368,7 @@ function makeDefaultDraft(unit = "lbs") {
       const unit = ex.unit || "lbs";
       const stepAmt = unit === "kg" ? 2.5 : 5;
       const muscle = ex.muscle || getMuscleGroup(ex.name);
+      const badge = getOverloadBadge(ex, last, allPRs);
 
       return `
         <div class="ex-card ${ex.done ? "is-done" : ""}" data-idx="${idx}">
@@ -1214,6 +1377,7 @@ function makeDefaultDraft(unit = "lbs") {
               <div class="ex-title-row">
                 <span class="ex-name">${escapeHtml(ex.name)}</span>
                 <button type="button" class="muscle-tag" data-action="cycle-muscle" data-idx="${idx}" title="Tap to change target area">${escapeHtml(muscle)}</button>
+                <span class="ex-overload-slot">${badge ? `<span class="overload-badge ${badge.cls}">${escapeHtml(badge.text)}</span>` : ""}</span>
               </div>
               <div class="ex-last">${escapeHtml(lastText)}</div>
             </div>
@@ -1229,7 +1393,10 @@ function makeDefaultDraft(unit = "lbs") {
             <div class="field">
               <div class="weight-label-row">
                 <span>Weight (${escapeHtml(unit)})</span>
-                <button type="button" class="plate-link-btn" data-action="plates" data-idx="${idx}">Plates</button>
+                <div class="weight-tools">
+                  ${last ? `<button type="button" class="plate-link-btn" data-action="match-last" data-idx="${idx}">Last</button>` : ""}
+                  <button type="button" class="plate-link-btn" data-action="plates" data-idx="${idx}">Plates</button>
+                </div>
               </div>
               <div class="weight-stepper-row">
                 <button type="button" class="step-btn" data-action="step-wt" data-delta="-${stepAmt}" data-idx="${idx}">-${stepAmt}</button>
@@ -1325,7 +1492,7 @@ function makeDefaultDraft(unit = "lbs") {
     renderExerciseCards();
   }
 
-function addExerciseToDraft(name, muscle = "") {
+  function addExerciseToDraft(name, muscle = "") {
     const clean = name.trim();
     if (!clean) return;
     const last = getLastExerciseRecord(clean);
@@ -1352,8 +1519,8 @@ function addExerciseToDraft(name, muscle = "") {
       notes: editMode ? (found.notes || "") : "",
       exercises: (found.exercises || []).map((ex) => ({
         name: ex.name,
-        weight: ex.weight,
         muscle: ex.muscle || getMuscleGroup(ex.name),
+        weight: ex.weight,
         unit: ex.unit || state.settings.defaultWeightUnit,
         sets: ex.sets,
         reps: ex.reps,
@@ -1397,8 +1564,8 @@ function addExerciseToDraft(name, muscle = "") {
       }
       return {
         name: ex.name.trim(),
-        weight: wt,
         muscle: ex.muscle || getMuscleGroup(ex.name),
+        weight: wt,
         unit,
         sets: Math.max(1, parseInt(ex.sets, 10) || 1),
         reps: String(ex.reps || "0").trim()
@@ -1431,6 +1598,7 @@ function addExerciseToDraft(name, muscle = "") {
         createdAt: Date.now()
       });
       if (newPRNames.length) {
+        triggerConfetti();
         showToast(`Saved! NEW PR on ${newPRNames.slice(0, 2).join(", ")}!`);
       } else {
         showToast("Workout saved to history!");
@@ -1445,29 +1613,35 @@ function addExerciseToDraft(name, muscle = "") {
     renderGymTab();
   }
 
-  // -------------------- TAB 2: CARDIO & WEEKLY GOAL RING --------------------
+  // -------------------- TAB 2: CARDIO & GOAL RING --------------------
   function renderCardioGoalRing() {
     const weekAgoISO = getLocalDateISO(new Date(Date.now() - 6 * 86400000));
     const weekLogs = state.cardio.filter((c) => c.date >= weekAgoISO);
     const mins = round1(weekLogs.reduce((s, c) => s + (Number(c.duration) || 0), 0));
     const goal = 150;
     const pct = Math.min(1, mins / goal);
-    const r = 29;
+    const r = 30;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - pct);
 
     document.getElementById("cardio-goal-ring").innerHTML = `
       <div class="ring-card-row">
-        <svg class="ring-svg" viewBox="0 0 74 74">
-          <circle cx="37" cy="37" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="7" />
-          <circle cx="37" cy="37" r="${r}" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round"
+        <svg class="ring-svg" viewBox="0 0 78 78">
+          <defs>
+            <linearGradient id="cardioRingGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" />
+              <stop offset="100%" stop-color="#22d3a6" />
+            </linearGradient>
+          </defs>
+          <circle cx="39" cy="39" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="7.5" />
+          <circle class="ring-progress-circle" cx="39" cy="39" r="${r}" fill="none" stroke="url(#cardioRingGrad)" stroke-width="7.5" stroke-linecap="round"
             stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
-            transform="rotate(-90 37 37)" />
-          <text x="37" y="41" text-anchor="middle" font-size="13" font-weight="800" fill="var(--text)">${Math.round(pct * 100)}%</text>
+            transform="rotate(-90 39 39)" />
+          <text x="39" y="43" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--text)">${Math.round(pct * 100)}%</text>
         </svg>
         <div>
           <h2 style="margin:0 0 3px;">Weekly Cardio Goal</h2>
-          <div style="font-weight:800;font-size:1.05rem;color:var(--accent);">${mins} / ${goal} mins</div>
+          <div style="font-weight:800;font-size:1.06rem;color:var(--accent);">${mins} / ${goal} mins</div>
           <p class="hint-text" style="margin-top:2px;">${mins >= goal ? "Goal hit! Strong heart & BP support." : `${round1(goal - mins)} mins remaining this week.`}</p>
         </div>
       </div>
@@ -1850,7 +2024,7 @@ function addExerciseToDraft(name, muscle = "") {
       return `
         <div class="log-item">
           <div class="log-head">
-            <div class="log-title">${escapeHtml(s.date)} — ${s.hours} hrs</div>
+            <div class="log-title">${escapeHtml(s.date)} ${s.waketime ? escapeHtml(s.waketime) : ""} — ${s.hours} hrs</div>
             <span class="pill pill-${cls.tier}">${escapeHtml(cls.label)}</span>
           </div>
           <div class="log-meta">${escapeHtml(times)} ${s.quality ? `• Quality: ${s.quality}/5` : ""}</div>
@@ -1995,18 +2169,19 @@ function addExerciseToDraft(name, muscle = "") {
     document.getElementById("prof-hip").value = p.hipCm || "";
     document.getElementById("prof-activity").value = String(p.activity || 1.55);
     document.getElementById("prof-goal").value = p.goal || "recomp";
-    document.getElementById("prof-hip-wrap").classList.toggle("hidden", p.sex !== "female");
     document.getElementById("prof-city").value = p.city || "Cebu City";
     document.getElementById("prof-rain-fx").value = p.rainFxMode || "auto";
+    document.getElementById("prof-hip-wrap").classList.toggle("hidden", p.sex !== "female");
+
     const wc = state.settings.weatherCache;
-    const wText = p.rainFxMode === "off"
+    document.getElementById("prof-weather-status").textContent = p.rainFxMode === "off"
       ? "Rain animation turned off."
       : p.rainFxMode === "preview"
         ? "Preview mode active (always raining)."
         : wc
-          ? `${p.cityLabel || p.city || "Cebu City"} • ${wc.intensity === "none" ? "No rain right now" : `Raining (${wc.intensity})`}`
+          ? `${p.cityLabel || p.city || "Cebu City"} • ${wc.intensity === "none" ? "No rain right now" : `Raining (${wc.intensity}${wc.isStorm ? ", storm" : ""})`}`
           : `${p.cityLabel || "Cebu City, Philippines"} • Checking weather...`;
-    document.getElementById("prof-weather-status").textContent = wText;
+
     const goalNames = { cut: "Cut", recomp: "Recomp", maintain: "Maintain", bulk: "Bulk" };
     document.getElementById("profile-summary-line").textContent =
       `Age ${p.age} • ${p.heightCm} cm • ${p.weightVal} ${p.weightUnit} • ${goalNames[p.goal] || p.goal}`;
@@ -2026,7 +2201,7 @@ function addExerciseToDraft(name, muscle = "") {
     renderProfileMetrics();
   }
 
-async function saveProfile() {
+  async function saveProfile() {
     const p = state.profile;
     p.name = document.getElementById("prof-name").value.trim();
     p.age = Number(document.getElementById("prof-age").value) || 26;
@@ -2068,20 +2243,81 @@ async function saveProfile() {
     showToast("Profile & targets updated!");
   }
 
-  // -------------------- TAB 6: TRENDS, 30D DIGEST, GRADIENT CHARTS --------------------
+  // -------------------- TAB 6: HEATMAP, SMOOTH BEZIER CHARTS & TRENDS --------------------
+  function renderConsistencyHeatmap() {
+    const gymMap = {};
+    state.workouts.forEach((w) => {
+      gymMap[w.date] = gymMap[w.date] || [];
+      gymMap[w.date].push(w.title || `${w.exercises.length} ex`);
+    });
+    const cardioMap = {};
+    state.cardio.forEach((c) => {
+      cardioMap[c.date] = cardioMap[c.date] || [];
+      cardioMap[c.date].push(c.mode === "cycling" ? `HIIT Bike (${c.reps} reps)` : `${c.activity} (${c.duration || 0}m)`);
+    });
+
+    const today = new Date();
+    const todayISO = getLocalDateISO(today);
+    // Align start to Sunday ~11 weeks prior
+    const start = new Date(today);
+    start.setDate(start.getDate() - 77 - start.getDay());
+
+    const cells = [];
+    let activeDays = 0;
+    const cur = new Date(start);
+    while (cur <= today) {
+      const iso = getLocalDateISO(cur);
+      const hasG = Boolean(gymMap[iso]);
+      const hasC = Boolean(cardioMap[iso]);
+      if (hasG || hasC) activeDays += 1;
+
+      const cls = hasG && hasC ? "hm-both" : hasG ? "hm-gym" : hasC ? "hm-cardio" : "";
+      const todayCls = iso === todayISO ? "hm-today" : "";
+      const parts = [];
+      if (hasG) parts.push(`Gym: ${gymMap[iso].join(", ")}`);
+      if (hasC) parts.push(`Cardio: ${cardioMap[iso].join(", ")}`);
+      const tip = parts.length ? `${iso} — ${parts.join(" • ")}` : `${iso} — Rest / No gym or cardio logged`;
+
+      cells.push(`<button type="button" class="hm-cell ${cls} ${todayCls}" data-hm-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></button>`);
+      cur.setDate(cur.getDate() + 1);
+    }
+
+    document.getElementById("trends-heatmap-streak").textContent = `${activeDays} active days (12 wks)`;
+    document.getElementById("trends-heatmap-grid").innerHTML = cells.join("");
+  }
+
+  function buildSmoothSplinePath(pts, minYBound, maxYBound) {
+    if (pts.length < 2) return "";
+    let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = Math.max(minYBound, Math.min(maxYBound, p1.y + (p2.y - p0.y) / 6));
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = Math.max(minYBound, Math.min(maxYBound, p2.y - (p3.y - p1.y) / 6));
+
+      d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+    }
+    return d;
+  }
+
   function renderLineChartSVG(containerId, seriesList, options = {}) {
     const el = document.getElementById(containerId);
     const allPts = seriesList.flatMap((s) => s.points);
     if (!allPts.length) {
-      el.innerHTML = `<p class="hint-text">Not enough data yet. Log at least 2 entries to view trend.</p>`;
+      el.innerHTML = `<p class="hint-text">Not enough data in this range yet. Log at least 2 entries to view trend.</p>`;
       return;
     }
 
     const W = 360;
-    const H = 175;
+    const H = 185;
     const padL = 36;
     const padR = 14;
-    const padT = 14;
+    const padT = 16;
     const padB = 26;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
@@ -2116,7 +2352,7 @@ async function saveProfile() {
 
     const defsSvg = seriesList.map((s, sIdx) => `
       <linearGradient id="grad-${containerId}-${sIdx}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${s.color}" stop-opacity="0.32" />
+        <stop offset="0%" stop-color="${s.color}" stop-opacity="0.34" />
         <stop offset="100%" stop-color="${s.color}" stop-opacity="0.0" />
       </linearGradient>
     `).join("");
@@ -2124,24 +2360,25 @@ async function saveProfile() {
     const linesSvg = seriesList.map((s, sIdx) => {
       if (!s.points.length) return "";
       const pts = s.points.map((p, i) => ({ x: mapX(i, s.points.length), y: mapY(p.y), p }));
-      const coords = pts.map((pt) => `${pt.x},${pt.y}`);
 
       let areaSvg = "";
-      let polySvg = "";
+      let curveSvg = "";
       if (pts.length > 1) {
-        const dArea = `M ${pts[0].x},${bottomY} L ${pts.map((pt) => `${pt.x},${pt.y}`).join(" L ")} L ${pts[pts.length - 1].x},${bottomY} Z`;
-        areaSvg = `<path d="${dArea}" fill="url(#grad-${containerId}-${sIdx})" />`;
-        polySvg = `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${coords.join(" ")}" />`;
+        const linePath = buildSmoothSplinePath(pts, padT, bottomY);
+        const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)},${bottomY} L ${pts[0].x.toFixed(1)},${bottomY} Z`;
+        areaSvg = `<path d="${areaPath}" fill="url(#grad-${containerId}-${sIdx})" />`;
+        curveSvg = `<path d="${linePath}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />`;
       }
 
+      const showDots = pts.length <= 36;
       const dotsSvg = pts.map((pt) => {
         const tip = pt.p.tip || `${s.name}: ${pt.p.y} (${pt.p.label})`;
         return `
-          <circle cx="${pt.x}" cy="${pt.y}" r="3.8" fill="${s.color}"></circle>
-          <circle class="chart-hit" cx="${pt.x}" cy="${pt.y}" r="14" fill="transparent" data-chart="${escapeHtml(containerId)}" data-cx="${pt.x}" data-cy="${pt.y}" data-tip="${escapeHtml(tip)}"></circle>
+          ${showDots ? `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="${s.color}"></circle>` : ""}
+          <circle class="chart-hit" cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="14" fill="transparent" data-chart="${escapeHtml(containerId)}" data-cx="${pt.x.toFixed(1)}" data-cy="${pt.y.toFixed(1)}" data-tip="${escapeHtml(tip)}"></circle>
         `;
       }).join("");
-      return areaSvg + polySvg + dotsSvg;
+      return areaSvg + curveSvg + dotsSvg;
     }).join("");
 
     const firstSeries = seriesList.find((s) => s.points.length) || { points: [] };
@@ -2166,11 +2403,96 @@ async function saveProfile() {
         ${gridSvg}
         ${refSvg}
         ${linesSvg}
-        <circle id="hl-${escapeHtml(containerId)}" cx="-20" cy="-20" r="6" fill="none" stroke="var(--text)" stroke-width="2" class="hidden"></circle>
+        <circle id="hl-${escapeHtml(containerId)}" cx="-20" cy="-20" r="6.5" fill="none" stroke="var(--text)" stroke-width="2" class="hidden"></circle>
         ${xLabels}
       </svg>
       <div class="chart-legend">${legend}</div>
     `;
+  }
+
+  function applyChartRange(items) {
+    if (activeChartRange === "all") return items;
+    if (activeChartRange === "30d") {
+      const cut = getLocalDateISO(new Date(Date.now() - 29 * 86400000));
+      return items.filter((item) => (item.rawDate || "") >= cut);
+    }
+    return items.slice(-20);
+  }
+
+  function renderActiveTrendChart() {
+    document.getElementById("strength-select-wrap").classList.toggle("hidden", activeChartTab !== "strength");
+    const prefUnit = state.settings.defaultWeightUnit || "lbs";
+
+    if (activeChartTab === "strength") {
+      const exName = document.getElementById("strength-chart-select").value || "Incline Bench Press";
+      const target = exName.toLowerCase();
+      const ptsWeight = [];
+      const pts1RM = [];
+
+      [...state.workouts]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .forEach((w) => {
+          const match = (w.exercises || []).find((e) => e.name.toLowerCase() === target);
+          if (match && Number(match.weight) > 0) {
+            const wt = round1(prefUnit === "lbs"
+              ? toLbs(Number(match.weight), match.unit || "lbs")
+              : toKg(Number(match.weight), match.unit || "lbs"));
+            const { maxReps } = parseReps(match.reps, match.sets);
+            const rm = round1(estimate1RM(wt, maxReps || 1));
+            ptsWeight.push({ rawDate: w.date, label: w.date.slice(5), y: wt, tip: `${w.date}: ${wt} ${prefUnit} (${match.sets}×${match.reps})` });
+            pts1RM.push({ rawDate: w.date, label: w.date.slice(5), y: rm, tip: `${w.date}: Est. 1RM ${rm} ${prefUnit}` });
+          }
+        });
+
+      renderLineChartSVG("trends-main-chart", [
+        { name: `Working Weight (${prefUnit})`, color: "#22d3a6", points: applyChartRange(ptsWeight) },
+        { name: `Est. 1RM (${prefUnit})`, color: "#38bdf8", points: applyChartRange(pts1RM) }
+      ]);
+      return;
+    }
+
+    if (activeChartTab === "weight") {
+      const pts = [...state.vitals]
+        .filter((v) => Number(v.weightVal) > 0)
+        .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
+        .map((v) => {
+          const y = round1(prefUnit === "lbs" ? toLbs(Number(v.weightVal), v.weightUnit || "lbs") : toKg(Number(v.weightVal), v.weightUnit || "lbs"));
+          return { rawDate: v.date, label: v.date.slice(5), y, tip: `${v.date}: ${y} ${prefUnit}` };
+        });
+      renderLineChartSVG("trends-main-chart", [{ name: `Weight (${prefUnit})`, color: "#22d3a6", points: applyChartRange(pts) }]);
+      return;
+    }
+
+    if (activeChartTab === "bp") {
+      const bpEntries = [...state.vitals]
+        .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
+        .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`));
+      const sysPts = bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.sys), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }));
+      const diaPts = bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.dia), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }));
+      renderLineChartSVG("trends-main-chart", [
+        { name: "Systolic", color: "#f87171", points: applyChartRange(sysPts) },
+        { name: "Diastolic", color: "#38bdf8", points: applyChartRange(diaPts) }
+      ], { refLine: 120 });
+      return;
+    }
+
+    if (activeChartTab === "cardio") {
+      const cardioPts = [...state.cardio]
+        .filter((c) => Number(c.peakHR) > 0 && Number(c.recHR) > 0 && Number(c.peakHR) >= Number(c.recHR))
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((c) => {
+          const drop = Number(c.peakHR) - Number(c.recHR);
+          return { rawDate: c.date, label: c.date.slice(5), y: drop, tip: `${c.date}: ${drop} bpm drop (${c.peakHR}→${c.recHR})` };
+        });
+      renderLineChartSVG("trends-main-chart", [{ name: "2-Min HR Drop (bpm)", color: "#22d3a6", points: applyChartRange(cardioPts) }], { refLine: 22 });
+      return;
+    }
+
+    // Sleep
+    const sleepPts = [...state.sleep]
+      .sort((a, b) => `${a.date}T${a.waketime || "00:00"}`.localeCompare(`${b.date}T${b.waketime || "00:00"}`))
+      .map((s) => ({ rawDate: s.date, label: s.date.slice(5), y: Number(s.hours), tip: `${s.date} ${s.waketime || ""}: ${s.hours} hrs (Q ${s.quality || "-"}/5)` }));
+    renderLineChartSVG("trends-main-chart", [{ name: "Hours Slept", color: "#818cf8", points: applyChartRange(sleepPts) }], { refLine: 7 });
   }
 
   function renderTrends() {
@@ -2223,6 +2545,17 @@ async function saveProfile() {
         </div>
       `;
 
+      renderConsistencyHeatmap();
+
+      // Populate Strength dropdown & render active tabbed chart
+      const allExNames = new Set(DEFAULT_EXERCISES);
+      state.workouts.forEach((w) => (w.exercises || []).forEach((e) => allExNames.add(e.name)));
+      const sel = document.getElementById("strength-chart-select");
+      const prevSel = sel.value || "Incline Bench Press";
+      sel.innerHTML = [...allExNames].map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+      if ([...allExNames].includes(prevSel)) sel.value = prevSel;
+      renderActiveTrendChart();
+
       // 30-Day Progress Digest
       const w30 = state.workouts.filter((w) => w.date >= monthAgoISO);
       const c30 = state.cardio.filter((c) => c.date >= monthAgoISO);
@@ -2255,8 +2588,8 @@ async function saveProfile() {
         </div>
       `;
 
-      // Weekly Working Sets by Muscle Group
-const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0, Other: 0 };
+      // Weekly Working Sets (Symmetrical 6-muscle grid)
+      const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0, Other: 0 };
       workouts7d.forEach((w) => {
         (w.exercises || []).forEach((ex) => {
           const grp = ex.muscle || getMuscleGroup(ex.name);
@@ -2282,60 +2615,12 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
           <div class="pr-row">
             <div>
               <div class="pr-name">${escapeHtml(pr.name)}</div>
-              <div class="pr-meta">Heaviest: ${pr.bestWeightDate} • Est 1RM: ${pr.best1RMDate}</div>
+              <div class="pr-meta">${escapeHtml(pr.muscle)} • Heaviest: ${pr.bestWeightDate}</div>
             </div>
             <div class="pr-val">${pr.bestWeight} ${pr.unit}<div class="pr-meta">1RM: ${pr.best1RM} ${pr.unit}</div></div>
           </div>
         `).join("");
       }
-
-      // Strength Chart
-      const allExNames = new Set(DEFAULT_EXERCISES);
-      state.workouts.forEach((w) => (w.exercises || []).forEach((e) => allExNames.add(e.name)));
-      const sel = document.getElementById("strength-chart-select");
-      const prevSel = sel.value || "Incline Bench Press";
-      sel.innerHTML = [...allExNames].map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
-      if ([...allExNames].includes(prevSel)) sel.value = prevSel;
-      renderStrengthChart();
-
-      // Weight Chart
-      const weightPts = [...state.vitals]
-        .filter((v) => Number(v.weightVal) > 0)
-        .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
-        .slice(-20)
-        .map((v) => {
-          const y = round1(prefUnit === "lbs" ? toLbs(Number(v.weightVal), v.weightUnit || "lbs") : toKg(Number(v.weightVal), v.weightUnit || "lbs"));
-          return { label: v.date.slice(5), y, tip: `${v.date}: ${y} ${prefUnit}` };
-        });
-      renderLineChartSVG("chart-weight", [{ name: `Weight (${prefUnit})`, color: "#22d3a6", points: weightPts }]);
-
-      // BP Chart
-      const bpEntries = [...state.vitals]
-        .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
-        .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
-        .slice(-20);
-      renderLineChartSVG("chart-bp", [
-        { name: "Systolic", color: "#f87171", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.sys), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` })) },
-        { name: "Diastolic", color: "#38bdf8", points: bpEntries.map((v) => ({ label: v.date.slice(5), y: Number(v.dia), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` })) }
-      ], { refLine: 120 });
-
-      // Cardio 2-Min HR Recovery Drop Chart
-      const cardioPts = [...state.cardio]
-        .filter((c) => Number(c.peakHR) > 0 && Number(c.recHR) > 0 && Number(c.peakHR) >= Number(c.recHR))
-        .sort((a, b) => a.date.localeCompare(b.date))
-        .slice(-20)
-        .map((c) => {
-          const drop = Number(c.peakHR) - Number(c.recHR);
-          return { label: c.date.slice(5), y: drop, tip: `${c.date}: ${drop} bpm drop (${c.peakHR}→${c.recHR})` };
-        });
-      renderLineChartSVG("chart-cardio", [{ name: "2-Min HR Drop (bpm)", color: "#22d3a6", points: cardioPts }], { refLine: 22 });
-
-      // Sleep Chart (sorted by date + wake time)
-      const sleepPts = [...state.sleep]
-        .sort((a, b) => `${a.date}T${a.waketime || "00:00"}`.localeCompare(`${b.date}T${b.waketime || "00:00"}`))
-        .slice(-20)
-        .map((s) => ({ label: s.date.slice(5), y: Number(s.hours), tip: `${s.date} ${s.waketime || ""}: ${s.hours} hrs (Q ${s.quality || "-"}/5)` }));
-      renderLineChartSVG("chart-sleep", [{ name: "Hours Slept", color: "#818cf8", points: sleepPts }], { refLine: 7 });
     } catch (err) {
       document.getElementById("trends-snapshot").innerHTML = `
         <div class="alert-box danger" style="grid-column: 1 / -1;">
@@ -2346,36 +2631,7 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
     }
   }
 
-  function renderStrengthChart() {
-    const exName = document.getElementById("strength-chart-select").value;
-    const prefUnit = state.settings.defaultWeightUnit;
-    const target = exName.toLowerCase();
-
-    const ptsWeight = [];
-    const pts1RM = [];
-
-    [...state.workouts]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .forEach((w) => {
-        const match = (w.exercises || []).find((e) => e.name.toLowerCase() === target);
-        if (match && Number(match.weight) > 0) {
-          const wt = round1(prefUnit === "lbs"
-            ? toLbs(Number(match.weight), match.unit || "lbs")
-            : toKg(Number(match.weight), match.unit || "lbs"));
-          const { maxReps } = parseReps(match.reps, match.sets);
-          const rm = round1(estimate1RM(wt, maxReps || 1));
-          ptsWeight.push({ label: w.date.slice(5), y: wt, tip: `${w.date}: ${wt} ${prefUnit} (${match.sets}×${match.reps})` });
-          pts1RM.push({ label: w.date.slice(5), y: rm, tip: `${w.date}: Est. 1RM ${rm} ${prefUnit}` });
-        }
-      });
-
-    renderLineChartSVG("chart-strength", [
-      { name: `Working Weight (${prefUnit})`, color: "#22d3a6", points: ptsWeight.slice(-20) },
-      { name: `Est. 1RM (${prefUnit})`, color: "#38bdf8", points: pts1RM.slice(-20) }
-    ]);
-  }
-
-  // -------------------- TAB 7: HISTORY & EXCEL EXPORT --------------------
+  // -------------------- TAB 7: HISTORY & 6-SHEET EXCEL EXPORT --------------------
   function buildExcelWorkbook() {
     if (typeof XLSX === "undefined") {
       throw new Error("Excel library not loaded yet. Connect once online to cache it.");
@@ -2406,10 +2662,10 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
       });
     });
     if (!workoutRows.length) {
-      workoutRows.push({ Date: "", Session_Label: "", Exercise: "No workouts logged yet", Weight: "", Unit: "", Sets: "", Reps: "", Total_Reps: "", Volume: "", Est_1RM: "", Session_Notes: "" });
+      workoutRows.push({ Date: "", Session_Label: "", Exercise: "No workouts logged yet", Target_Area: "", Weight: "", Unit: "", Sets: "", Reps: "", Total_Reps: "", Volume: "", Est_1RM: "", Session_Notes: "" });
     }
     const wsWorkouts = XLSX.utils.json_to_sheet(workoutRows);
-    wsWorkouts["!cols"] = [{ wch: 12 }, { wch: 18 }, { wch: 22 }, { wch: 9 }, { wch: 6 }, { wch: 6 }, { wch: 11 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 32 }];
+    wsWorkouts["!cols"] = [{ wch: 12 }, { wch: 18 }, { wch: 22 }, { wch: 12 }, { wch: 9 }, { wch: 6 }, { wch: 6 }, { wch: 11 }, { wch: 11 }, { wch: 10 }, { wch: 10 }, { wch: 32 }];
     XLSX.utils.book_append_sheet(wb, wsWorkouts, "Workouts");
 
     // Sheet 2: Cardio
@@ -2513,6 +2769,25 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
     const wsProfile = XLSX.utils.json_to_sheet(profileRows);
     wsProfile["!cols"] = [{ wch: 34 }, { wch: 38 }];
     XLSX.utils.book_append_sheet(wb, wsProfile, "Profile_Summary");
+
+    // Sheet 6: PR Summary
+    const prRows = Object.values(computeExercisePRs())
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((pr) => ({
+        Exercise: pr.name,
+        Target_Area: pr.muscle,
+        Best_Weight: pr.bestWeight,
+        Unit: pr.unit,
+        Best_Weight_Date: pr.bestWeightDate,
+        Best_Est_1RM: pr.best1RM,
+        Best_1RM_Date: pr.best1RMDate
+      }));
+    if (!prRows.length) {
+      prRows.push({ Exercise: "No PRs recorded yet", Target_Area: "", Best_Weight: "", Unit: "", Best_Weight_Date: "", Best_Est_1RM: "", Best_1RM_Date: "" });
+    }
+    const wsPR = XLSX.utils.json_to_sheet(prRows);
+    wsPR["!cols"] = [{ wch: 24 }, { wch: 13 }, { wch: 12 }, { wch: 6 }, { wch: 16 }, { wch: 13 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, wsPR, "PR_Summary");
 
     return wb;
   }
@@ -2678,7 +2953,7 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
       document.getElementById("btn-install").classList.add("hidden");
     });
 
-    // Rest timer (tap anywhere on ringing bar or Stop to silence)
+    // Rest timer
     document.querySelectorAll("[data-timer]").forEach((b) => {
       b.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2703,6 +2978,7 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
       if (e.target.classList.contains("ex-reps")) state.draftWorkout.exercises[idx].reps = e.target.value;
       saveState();
       updateGymProgressAndVolume();
+      updateCardOverloadBadge(idx);
     });
 
     exList.addEventListener("click", (e) => {
@@ -2714,9 +2990,15 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
 
       const action = btn.dataset.action;
       if (action === "done") {
+        const wasAllDone = list.length > 0 && list.every((x) => x.done);
         list[idx].done = !list[idx].done;
+        const nowAllDone = list.length > 0 && list.every((x) => x.done);
         saveState();
         renderExerciseCards();
+        if (!wasAllDone && nowAllDone) {
+          triggerConfetti();
+          showToast("All exercises crushed! Tap Save Workout.");
+        }
       } else if (action === "up" && idx > 0) {
         [list[idx - 1], list[idx]] = [list[idx], list[idx - 1]];
         saveState();
@@ -2735,6 +3017,16 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
         list[idx].weight = String(Math.max(0, round1(cur + delta)));
         saveState();
         renderExerciseCards();
+      } else if (action === "match-last") {
+        const last = getLastExerciseRecord(list[idx].name);
+        if (!last) return;
+        list[idx].weight = last.weight;
+        list[idx].unit = last.unit || "lbs";
+        list[idx].sets = last.sets;
+        list[idx].reps = last.reps;
+        saveState();
+        renderExerciseCards();
+        showToast(`Matched last ${list[idx].name}`);
       } else if (action === "plates") {
         openPlateModal(list[idx]);
       } else if (action === "cycle-muscle") {
@@ -2751,7 +3043,7 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
       }
     });
 
-    // Plate Calculator Modal events
+    // Plate Calculator Modal
     document.getElementById("btn-close-plates").addEventListener("click", () => {
       document.getElementById("plate-modal").classList.add("hidden");
     });
@@ -2816,8 +3108,8 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
         name: name.trim(),
         exercises: state.draftWorkout.exercises.map((ex) => ({
           name: ex.name,
-          weight: ex.weight,
           muscle: ex.muscle || getMuscleGroup(ex.name),
+          weight: ex.weight,
           unit: ex.unit || state.settings.defaultWeightUnit,
           sets: ex.sets,
           reps: ex.reps
@@ -2850,7 +3142,11 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
           date: getLocalDateISO(),
           title: tpl.name,
           notes: "",
-          exercises: tpl.exercises.map((ex) => ({ ...ex, done: false }))
+          exercises: tpl.exercises.map((ex) => ({
+            ...ex,
+            muscle: ex.muscle || getMuscleGroup(ex.name),
+            done: false
+          }))
         };
         document.getElementById("editing-workout-badge").classList.add("hidden");
         document.getElementById("btn-cancel-edit-workout").classList.add("hidden");
@@ -3001,9 +3297,38 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
       renderSleepTab();
     });
 
-    // Trends interactions
-    document.getElementById("strength-chart-select").addEventListener("change", renderStrengthChart);
+    // Trends interactions (Heatmap tap, Tabbed Chart pills, Range pills, Chart point tap)
+    document.getElementById("chart-tab-bar").addEventListener("click", (e) => {
+      const tab = e.target.dataset.chartTab;
+      if (!tab) return;
+      activeChartTab = tab;
+      document.querySelectorAll("#chart-tab-bar .chip-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.chartTab === tab);
+      });
+      renderActiveTrendChart();
+    });
+
+    document.getElementById("chart-range-bar").addEventListener("click", (e) => {
+      const rng = e.target.dataset.chartRange;
+      if (!rng) return;
+      activeChartRange = rng;
+      document.querySelectorAll("#chart-range-bar .chip-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.chartRange === rng);
+      });
+      renderActiveTrendChart();
+    });
+
+    document.getElementById("strength-chart-select").addEventListener("change", renderActiveTrendChart);
+
     document.getElementById("tab-trends").addEventListener("click", (e) => {
+      const hm = e.target.closest(".hm-cell");
+      if (hm) {
+        document.querySelectorAll(".hm-cell.hm-selected").forEach((el) => el.classList.remove("hm-selected"));
+        hm.classList.add("hm-selected");
+        document.getElementById("trends-heatmap-readout").textContent = hm.dataset.hmTip || "";
+        return;
+      }
+
       const hit = e.target.closest(".chart-hit");
       if (!hit) return;
       const chartId = hit.dataset.chart;
@@ -3048,6 +3373,7 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
           saveState();
           applyTheme(state.settings.theme);
           renderAll();
+          refreshWeather(true);
           showToast("Backup restored!");
         } catch {
           showToast("Could not restore JSON backup.");
@@ -3064,6 +3390,7 @@ const muscleSets = { Chest: 0, Back: 0, Shoulders: 0, Arms: 0, Legs: 0, Core: 0,
       saveState();
       applyTheme(state.settings.theme);
       renderAll();
+      refreshWeather(true);
       showToast("All local data reset.");
     });
 
