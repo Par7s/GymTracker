@@ -1,8 +1,3 @@
-Here is **Part 3 of 3 — Complete `app.js`**, engineered with **O(1) cached lookups**, **surgical in-place DOM updates** (zero Gym card rebuilds while typing/tapping), **dirty-flag memoized tabs**, **1× DPR scroll-pausing rain**, **triple-layer timer alert (`🔔` Notification + `70 Hz` speaker thump + looping chime)**, and all new graphics & tools.
-
-### Part 3 of 3 — `app.js`
-
-```javascript
 (() => {
   "use strict";
 
