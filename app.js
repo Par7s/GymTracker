@@ -291,8 +291,9 @@
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#12100d" : "#e5dcc8");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#100e0c" : "#f3ede4");
     document.getElementById("btn-theme").textContent = theme === "dark" ? "Light" : "Dark";
+    if (typeof rainState !== "undefined" && rainState.running) rainState.spritesTheme = null;
   }
 
   function updateOnlineStatus() {
@@ -311,7 +312,7 @@
     canvas.height = window.innerHeight;
     canvas.classList.remove("hidden");
 
-    const colors = ["#d97724", "#c9974c", "#5a9469", "#e0ad48", "#f0e5d0"];
+    const colors = ["#ff8c38", "#3ed682", "#f5b954", "#ffcb57", "#f7efe2"];
     const w = canvas.width;
     const h = canvas.height;
 
@@ -363,7 +364,7 @@
     confettiState.rafId = requestAnimationFrame(loop);
   }
 
-  // -------------------- Realistic Performant Rain FX (Streaks + Screen Droplets + Element Puddles & Drips) --------------------
+  // -------------------- Offscreen-Sprite Realistic Rain FX (No Lightning) --------------------
   const rainState = {
     rafId: null,
     dpr: 1,
@@ -375,14 +376,97 @@
     drips: [],
     ledges: [],
     intensity: "none",
-    isStorm: false,
-    flashAlpha: 0,
     running: false,
     lastScrollY: window.scrollY || 0,
     stickyBottom: 0,
     scanTimer: null,
-    rippleClock: 0
+    rippleClock: 0,
+    sprites: null,
+    spritesTheme: null
   };
+
+  function buildRainSprites(isLightTheme) {
+    // 1. Glass water droplet sprite (48x56): shadow + dome + dark upper meniscus + caustic bottom glow + glint
+    const dropCanvas = document.createElement("canvas");
+    dropCanvas.width = 48;
+    dropCanvas.height = 56;
+    const dctx = dropCanvas.getContext("2d");
+    const cx = 24;
+    const cy = 28;
+    const r = 16;
+
+    // Soft lower-right drop shadow for glass depth
+    dctx.fillStyle = isLightTheme ? "rgba(34, 26, 18, 0.16)" : "rgba(0, 0, 0, 0.24)";
+    dctx.beginPath();
+    dctx.ellipse(cx + 1.5, cy + 3.2, r * 0.86, r * 1.02, 0, 0, Math.PI * 2);
+    dctx.fill();
+
+    // Translucent water dome
+    const domeGrad = dctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.1, cx, cy, r * 1.08);
+    if (isLightTheme) {
+      domeGrad.addColorStop(0, "rgba(255, 255, 255, 0.28)");
+      domeGrad.addColorStop(0.6, "rgba(110, 128, 142, 0.22)");
+      domeGrad.addColorStop(1, "rgba(82, 98, 112, 0.12)");
+    } else {
+      domeGrad.addColorStop(0, "rgba(226, 240, 248, 0.24)");
+      domeGrad.addColorStop(0.58, "rgba(180, 206, 224, 0.12)");
+      domeGrad.addColorStop(1, "rgba(155, 184, 204, 0.05)");
+    }
+    dctx.fillStyle = domeGrad;
+    dctx.beginPath();
+    dctx.ellipse(cx, cy, r * 0.88, r * 1.06, 0, 0, Math.PI * 2);
+    dctx.fill();
+
+    // Subtle dark upper inner meniscus arc
+    dctx.strokeStyle = isLightTheme ? "rgba(40, 50, 58, 0.24)" : "rgba(8, 12, 16, 0.30)";
+    dctx.lineWidth = 1.6;
+    dctx.beginPath();
+    dctx.ellipse(cx, cy, r * 0.84, r * 1.0, 0, Math.PI * 1.08, Math.PI * 1.92);
+    dctx.stroke();
+
+    // Bright bottom-inner caustic refraction glow
+    const caustGrad = dctx.createRadialGradient(cx, cy + r * 0.44, 0.5, cx, cy + r * 0.42, r * 0.62);
+    caustGrad.addColorStop(0, isLightTheme ? "rgba(255, 252, 245, 0.72)" : "rgba(255, 245, 226, 0.66)");
+    caustGrad.addColorStop(0.55, isLightTheme ? "rgba(235, 242, 248, 0.28)" : "rgba(226, 238, 246, 0.24)");
+    caustGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+    dctx.fillStyle = caustGrad;
+    dctx.beginPath();
+    dctx.ellipse(cx, cy + r * 0.34, r * 0.66, r * 0.52, 0, 0, Math.PI * 2);
+    dctx.fill();
+
+    // Crisp upper-left specular glint
+    dctx.fillStyle = isLightTheme ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 250, 240, 0.86)";
+    dctx.beginPath();
+    dctx.ellipse(cx - r * 0.3, cy - r * 0.34, r * 0.21, r * 0.14, -0.55, 0, Math.PI * 2);
+    dctx.fill();
+
+    // 2. Pre-slanted tapered falling rain streak sprite (14x72)
+    const streakCanvas = document.createElement("canvas");
+    streakCanvas.width = 14;
+    streakCanvas.height = 72;
+    const sctx = streakCanvas.getContext("2d");
+    const sGrad = sctx.createLinearGradient(4, 0, 10, 72);
+    if (isLightTheme) {
+      sGrad.addColorStop(0, "rgba(96, 112, 126, 0)");
+      sGrad.addColorStop(0.72, "rgba(92, 108, 122, 0.42)");
+      sGrad.addColorStop(0.92, "rgba(74, 90, 104, 0.68)");
+      sGrad.addColorStop(1, "rgba(96, 112, 126, 0)");
+    } else {
+      sGrad.addColorStop(0, "rgba(218, 232, 242, 0)");
+      sGrad.addColorStop(0.74, "rgba(218, 232, 242, 0.46)");
+      sGrad.addColorStop(0.94, "rgba(248, 240, 226, 0.84)");
+      sGrad.addColorStop(1, "rgba(218, 232, 242, 0)");
+    }
+    sctx.strokeStyle = sGrad;
+    sctx.lineCap = "round";
+    sctx.lineWidth = 2.6;
+    sctx.beginPath();
+    sctx.moveTo(4, 2);
+    sctx.lineTo(10, 70);
+    sctx.stroke();
+
+    return { dropSprite: dropCanvas, streakSprite: streakCanvas };
+  }
 
   function scanRainLedges() {
     if (!rainState.running) return;
@@ -403,26 +487,22 @@
     for (const el of candidates) {
       const r = el.getBoundingClientRect();
       const isNav = el.classList.contains("bottom-nav");
-      if (r.width < 80 || r.bottom < stickyBottom || r.top > h + 20) continue;
+      const inset = isNav ? 0 : 14;
+      const lw = r.width - inset * 2;
+      if (lw < 60 || r.bottom < stickyBottom || r.top > h + 20) continue;
       if (!isNav && (r.top < stickyBottom + 4 || r.top > h - 24)) continue;
       const prev = prevMap.get(el);
       nextLedges.push({
         el,
-        x: r.left + (isNav ? 0 : 10),
+        x: r.left + inset,
         y: r.top,
-        w: r.width - (isNav ? 0 : 20),
+        w: lw,
         h: r.height,
         isNav,
-        water: prev ? prev.water : (isNav ? 0.45 : Math.random() * 0.18),
-        pools: prev && Math.abs(prev.w - (r.width - (isNav ? 0 : 20))) < 6
-          ? prev.pools
-          : Array.from({ length: isNav ? 5 : 2 }, () => ({
-              rx: 0.1 + Math.random() * 0.8,
-              width: isNav ? 48 + Math.random() * 56 : 36 + Math.random() * 44,
-              fill: 0.22 + Math.random() * 0.28,
-              phase: Math.random() * Math.PI * 2
-            })),
-        dripCd: prev ? prev.dripCd : 40 + Math.random() * 90
+        wetness: prev ? prev.wetness : (isNav ? 0.36 : 0.14 + Math.random() * 0.14),
+        lastHitX: prev ? prev.lastHitX : r.left + inset + lw * (0.25 + Math.random() * 0.5),
+        lastHitAlpha: prev ? prev.lastHitAlpha : 0,
+        dripCd: prev ? prev.dripCd : 45 + Math.random() * 85
       });
     }
     rainState.ledges = nextLedges;
@@ -446,6 +526,11 @@
       for (const sp of rainState.splashes) {
         if (!sp.fixed) sp.y -= dy;
       }
+      for (const dr of rainState.drips) {
+        dr.y -= dy;
+        dr.startY -= dy;
+        for (const pt of dr.trail) pt.y -= dy;
+      }
     }
     scheduleLedgeScan(150);
   }, { passive: true });
@@ -467,16 +552,16 @@
     const drops = [];
     for (let i = 0; i < count; i++) {
       const layer = i % 3;
-      const scale = layer === 0 ? 0.64 : layer === 1 ? 0.96 : 1.32;
+      const scale = layer === 0 ? 0.56 : layer === 1 ? 0.88 : 1.24;
       drops.push({
         layer,
         x: Math.random() * (width + 120) - 60,
         y: Math.random() * height,
-        len: (11 + Math.random() * 14) * scale,
-        vy: (10 + Math.random() * 7.5) * scale,
-        vx: (1.0 + Math.random() * 0.65) * scale,
-        alpha: layer === 0 ? 0.12 : layer === 1 ? 0.22 : 0.36,
-        lw: layer === 0 ? 0.85 : layer === 1 ? 1.15 : 1.55
+        dw: (layer === 0 ? 4.5 : layer === 1 ? 6.5 : 8.5),
+        dh: (22 + Math.random() * 18) * scale,
+        vy: (10.5 + Math.random() * 7) * scale,
+        vx: (0.95 + Math.random() * 0.55) * scale,
+        alpha: layer === 0 ? 0.16 : layer === 1 ? 0.28 : 0.44
       });
     }
     return drops;
@@ -485,30 +570,30 @@
   function spawnGlassDroplet(intensity) {
     const w = rainState.width || window.innerWidth;
     const h = rainState.height || window.innerHeight;
-    const maxGlass = intensity === "heavy" ? 28 : intensity === "light" ? 12 : 20;
+    const maxGlass = intensity === "heavy" ? 34 : intensity === "light" ? 16 : 24;
     if (rainState.glassDrops.length >= maxGlass) return;
-    const r = 1.9 + Math.random() * (intensity === "heavy" ? 3.2 : 2.3);
+    const r = 2.6 + Math.random() * (intensity === "heavy" ? 4.2 : 3.4);
     rainState.glassDrops.push({
-      x: 12 + Math.random() * (w - 24),
-      y: 20 + Math.random() * (h - 90),
+      x: 14 + Math.random() * Math.max(40, w - 28),
+      y: 24 + Math.random() * Math.max(80, h - 104),
       r,
       vy: 0,
-      slide: Math.random() < 0.32,
+      moving: Math.random() < 0.28 && r > 4.2,
+      burstTimer: 22 + Math.random() * 55,
       wobble: Math.random() * Math.PI * 2,
       age: 0,
-      maxAge: 280 + Math.random() * 340,
+      maxAge: 340 + Math.random() * 380,
       trail: []
     });
   }
 
-  function startRainCanvas(intensity = "moderate", isStorm = false) {
+  function startRainCanvas(intensity = "moderate") {
     const canvas = document.getElementById("weather-fx");
     if (!canvas) return;
-    if (rainState.running && rainState.intensity === intensity && rainState.isStorm === isStorm) return;
+    if (rainState.running && rainState.intensity === intensity) return;
 
     cancelAnimationFrame(rainState.rafId);
     rainState.intensity = intensity;
-    rainState.isStorm = isStorm;
     rainState.running = true;
     rainState.splashes = [];
     rainState.drips = [];
@@ -516,9 +601,9 @@
     canvas.classList.remove("hidden");
     resizeRainCanvas();
 
-    const count = intensity === "heavy" ? 130 : intensity === "light" ? 54 : 90;
+    const count = intensity === "heavy" ? 125 : intensity === "light" ? 50 : 85;
     rainState.drops = makeRainDrops(count, rainState.width, rainState.height);
-    const seedGlass = intensity === "heavy" ? 16 : intensity === "light" ? 7 : 12;
+    const seedGlass = intensity === "heavy" ? 20 : intensity === "light" ? 10 : 16;
     for (let i = 0; i < seedGlass; i++) spawnGlassDroplet(intensity);
     scanRainLedges();
 
@@ -534,60 +619,51 @@
       const dt = dtMs / 16.667;
       rainState.rippleClock += dt * 0.06;
 
+      const isLightTheme = document.documentElement.getAttribute("data-theme") === "light";
+      if (!rainState.sprites || rainState.spritesTheme !== isLightTheme) {
+        rainState.sprites = buildRainSprites(isLightTheme);
+        rainState.spritesTheme = isLightTheme;
+      }
+      const { dropSprite, streakSprite } = rainState.sprites;
+      const sheenRgb = isLightTheme ? "96, 118, 134" : "220, 236, 246";
+      const trailRgb = isLightTheme ? "92, 112, 128" : "216, 234, 246";
+      const specRgb = isLightTheme ? "255, 252, 246" : "255, 248, 234";
+
       const w = rainState.width;
       const h = rainState.height;
+      const stickyBottom = rainState.stickyBottom || 0;
       ctx.clearRect(0, 0, w, h);
 
-      // Storm lightning tint (warm sodium-cream dusk flash)
-      if (rainState.isStorm) {
-        if (rainState.flashAlpha <= 0 && Math.random() < 0.0028 * dt) rainState.flashAlpha = 0.14;
-        if (rainState.flashAlpha > 0) {
-          ctx.fillStyle = `rgba(240, 229, 208, ${rainState.flashAlpha.toFixed(3)})`;
-          ctx.fillRect(0, 0, w, h * 0.42);
-          rainState.flashAlpha = Math.max(0, rainState.flashAlpha - 0.008 * dt);
-        }
-      }
-
-      const isLightTheme = document.documentElement.getAttribute("data-theme") === "light";
-      const rgb = isLightTheme ? "92, 74, 52" : "214, 200, 174";
-      const specRgb = isLightTheme ? "250, 243, 230" : "245, 232, 205";
-      const rimShade = isLightTheme ? "34, 26, 18" : "12, 10, 7";
-      const stickyBottom = rainState.stickyBottom || 0;
-
-      // 1. Falling rain streaks + ledge collisions
-      ctx.lineCap = "round";
-      const splashCap = intensity === "heavy" ? 26 : intensity === "light" ? 12 : 18;
+      // 1. 3-Depth Falling Rain Streaks (single drawImage per drop)
+      const splashCap = 24;
       for (const d of rainState.drops) {
         const prevY = d.y;
         d.x += d.vx * dt;
         d.y += d.vy * dt;
 
-        // Check collision with cached visible element ledges (cards + bottom nav)
+        // Foreground streaks hitting cached visible card/nav ledges
         if (d.layer >= 1 && d.y > stickyBottom) {
           for (const l of rainState.ledges) {
             if (l.y > stickyBottom + 2 && l.y < h && d.x >= l.x && d.x <= l.x + l.w && prevY <= l.y && d.y >= l.y) {
-              if (Math.random() < (l.isNav ? 0.55 : 0.24)) {
-                l.water = Math.min(1.0, l.water + (intensity === "heavy" ? 0.09 : 0.055));
+              if (Math.random() < (l.isNav ? 0.5 : 0.26)) {
+                l.wetness = Math.min(1.0, l.wetness + (intensity === "heavy" ? 0.095 : 0.06));
+                l.lastHitX = d.x;
+                l.lastHitAlpha = 0.65;
                 if (rainState.splashes.length < splashCap) {
                   rainState.splashes.push({
                     x: d.x,
                     y: l.y,
                     r: 1.4,
-                    maxR: 7 + Math.random() * 5,
-                    alpha: isLightTheme ? 0.42 : 0.36,
-                    fixed: l.isNav
+                    maxR: 7.5 + Math.random() * 4.5,
+                    alpha: isLightTheme ? 0.44 : 0.42,
+                    fixed: l.isNav,
+                    beads: [
+                      { x: 0, y: 0, vx: -0.9 - Math.random() * 0.8, vy: -1.6 - Math.random() * 0.9 },
+                      { x: 0, y: 0, vx: 0.9 + Math.random() * 0.8, vy: -1.5 - Math.random() * 0.9 }
+                    ]
                   });
                 }
-                // Feed nearest puddle pool slightly
-                const relX = (d.x - l.x) / Math.max(1, l.w);
-                for (const p of l.pools) {
-                  if (Math.abs(relX - p.rx) < 0.16) {
-                    p.fill = Math.min(1.0, p.fill + 0.08);
-                    break;
-                  }
-                }
-                // Reset drop on hit so it doesn't pass straight through card edge
-                d.y = -25 - Math.random() * 35;
+                d.y = -32 - Math.random() * 40;
                 d.x = Math.random() * (w + 120) - 60;
                 break;
               }
@@ -595,180 +671,222 @@
           }
         }
 
-        ctx.lineWidth = d.lw;
-        ctx.strokeStyle = `rgba(${rgb}, ${d.alpha})`;
-        ctx.beginPath();
-        ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x + d.vx * 1.45, d.y + d.len);
-        ctx.stroke();
+        ctx.globalAlpha = d.alpha;
+        ctx.drawImage(streakSprite, d.x - d.dw * 0.5, d.y - d.dh * 0.5, d.dw, d.dh);
 
-        if (d.y > h) {
+        if (d.y > h + 16) {
           if (d.layer === 2 && rainState.splashes.length < splashCap) {
-            rainState.splashes.push({ x: d.x, y: h - 3, r: 1.6, maxR: 8 + Math.random() * 5, alpha: 0.28, fixed: true });
+            rainState.splashes.push({
+              x: d.x,
+              y: h - 3,
+              r: 1.6,
+              maxR: 8.5 + Math.random() * 4,
+              alpha: 0.3,
+              fixed: true,
+              beads: [
+                { x: 0, y: 0, vx: -0.8 - Math.random() * 0.7, vy: -1.4 - Math.random() * 0.7 },
+                { x: 0, y: 0, vx: 0.8 + Math.random() * 0.7, vy: -1.3 - Math.random() * 0.7 }
+              ]
+            });
           }
-          d.y = -25;
+          d.y = -32 - Math.random() * 20;
           d.x = Math.random() * (w + 120) - 60;
         }
         if (d.x > w + 50) d.x = -40;
       }
+      ctx.globalAlpha = 1;
 
-      // 2. Element top-edge puddles + overflow drips
-      const dripCap = intensity === "heavy" ? 16 : 10;
+      // 2. Natural Top-Edge Wet Sheen on Cards & Nav + Clinging Drip Spawns
+      const dripCap = intensity === "heavy" ? 18 : 12;
       for (const l of rainState.ledges) {
-        if (l.y < stickyBottom + 2 || l.y > h - 6) continue;
-        l.water = Math.max(0.08, l.water - 0.0007 * dt);
-        for (const p of l.pools) {
-          p.fill = Math.max(0.18, p.fill - 0.0009 * dt);
-          const pw = p.width * (0.65 + p.fill * 0.55);
-          const ph = 1.6 + p.fill * (l.isNav ? 3.8 : 2.8);
-          const px = Math.max(l.x + 8, Math.min(l.x + l.w - pw - 8, l.x + p.rx * l.w - pw / 2));
-          const py = l.y;
+        if (l.y < stickyBottom + 2 || l.y > h - 4) continue;
+        l.wetness = Math.max(0.02, l.wetness - 0.00055 * dt);
+        l.lastHitAlpha = Math.max(0, l.lastHitAlpha - 0.022 * dt);
 
-          // Subtle convex puddle meniscus body
-          ctx.fillStyle = `rgba(${rgb}, ${(isLightTheme ? 0.28 : 0.22) * (0.55 + p.fill * 0.45)})`;
-          ctx.beginPath();
-          ctx.ellipse(px + pw / 2, py, pw / 2, ph, 0, Math.PI, Math.PI * 2);
-          ctx.fill();
+        if (l.wetness > 0.05) {
+          const sheenH = 1.5 + l.wetness * 1.0;
+          const sGrad = ctx.createLinearGradient(l.x, 0, l.x + l.w, 0);
+          const midA = ((isLightTheme ? 0.24 : 0.2) * l.wetness).toFixed(3);
+          sGrad.addColorStop(0, `rgba(${sheenRgb}, 0)`);
+          sGrad.addColorStop(0.14, `rgba(${sheenRgb}, ${midA})`);
+          sGrad.addColorStop(0.5, `rgba(${specRgb}, ${((isLightTheme ? 0.34 : 0.28) * l.wetness).toFixed(3)})`);
+          sGrad.addColorStop(0.86, `rgba(${sheenRgb}, ${midA})`);
+          sGrad.addColorStop(1, `rgba(${sheenRgb}, 0)`);
+          ctx.fillStyle = sGrad;
+          ctx.fillRect(l.x, l.y - sheenH * 0.45, l.w, sheenH);
 
-          // Glossy rim shimmer
-          const shimmer = 0.22 + 0.14 * Math.sin(rainState.rippleClock + p.phase);
-          ctx.strokeStyle = `rgba(${specRgb}, ${shimmer.toFixed(2)})`;
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.ellipse(px + pw / 2, py - ph * 0.15, pw * 0.36, Math.max(0.8, ph * 0.55), 0, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.stroke();
+          if (l.lastHitAlpha > 0.03) {
+            const hx = Math.max(l.x + 12, Math.min(l.x + l.w - 12, l.lastHitX));
+            const hGrad = ctx.createLinearGradient(hx - 20, 0, hx + 20, 0);
+            hGrad.addColorStop(0, `rgba(${specRgb}, 0)`);
+            hGrad.addColorStop(0.5, `rgba(${specRgb}, ${(l.lastHitAlpha * 0.48).toFixed(3)})`);
+            hGrad.addColorStop(1, `rgba(${specRgb}, 0)`);
+            ctx.fillStyle = hGrad;
+            ctx.fillRect(hx - 20, l.y - 1.2, 40, 2.4);
+          }
+        }
 
-          // Overflow drip down face of card
-          if (!l.isNav && p.fill > 0.72 && rainState.drips.length < dripCap) {
-            l.dripCd -= dt;
-            if (l.dripCd <= 0) {
-              p.fill -= 0.24;
-              l.dripCd = intensity === "heavy" ? 32 + Math.random() * 55 : 65 + Math.random() * 95;
-              rainState.drips.push({
-                x: px + pw * (0.25 + Math.random() * 0.5),
-                y: py + 1,
-                startY: py + 1,
-                r: 2.0 + Math.random() * 1.4,
-                vy: 0.35,
-                maxFall: Math.min(l.h - 8, 55 + Math.random() * 120),
-                grow: 18 + Math.random() * 24,
-                wobble: Math.random() * Math.PI * 2
-              });
-            }
+        if (!l.isNav && l.wetness > 0.34 && rainState.drips.length < dripCap) {
+          l.dripCd -= dt;
+          if (l.dripCd <= 0) {
+            l.wetness = Math.max(0.12, l.wetness - 0.12);
+            l.dripCd = intensity === "heavy" ? 36 + Math.random() * 55 : 68 + Math.random() * 95;
+            const sx = l.x + 10 + Math.random() * Math.max(20, l.w - 20);
+            rainState.drips.push({
+              x: sx,
+              y: l.y + 1,
+              startY: l.y + 1,
+              r: 2.0,
+              maxR: 3.4 + Math.random() * 1.1,
+              vy: 0.32,
+              maxFall: Math.min(l.h - 10, 62 + Math.random() * 118),
+              grow: 22 + Math.random() * 24,
+              wobble: Math.random() * Math.PI * 2,
+              trail: [{ x: sx, y: l.y + 1 }]
+            });
           }
         }
       }
 
-      // 3. Flowing drips down card faces (with wet streak)
+      // 3. Flowing Card Drips (dropSprite + thin wet rivulet polyline)
       const nextDrips = [];
       for (const dr of rainState.drips) {
         if (dr.grow > 0) {
           dr.grow -= dt;
+          dr.r = Math.min(dr.maxR, dr.r + 0.055 * dt);
         } else {
-          dr.vy = Math.min(3.6, dr.vy + 0.08 * dt);
+          dr.vy = Math.min(3.2, dr.vy + 0.065 * dt);
           dr.y += dr.vy * dt;
-          dr.x += Math.sin(dr.y * 0.09 + dr.wobble) * 0.18 * dt;
+          dr.x += Math.sin(dr.y * 0.08 + dr.wobble) * 0.2 * dt;
+          const last = dr.trail[dr.trail.length - 1];
+          if (!last || Math.abs(dr.y - last.y) > 5) {
+            dr.trail.push({ x: dr.x, y: dr.y });
+            if (dr.trail.length > 26) dr.trail.shift();
+          }
         }
         const fallLen = dr.y - dr.startY;
-        const alpha = fallLen > dr.maxFall - 20 ? Math.max(0, (dr.maxFall - fallLen) / 20) : 1;
-        if (alpha <= 0 || dr.y > h + 10) continue;
+        const alpha = fallLen > dr.maxFall - 22 ? Math.max(0, (dr.maxFall - fallLen) / 22) : 1;
+        if (alpha <= 0 || dr.y > h + 16) continue;
 
-        if (fallLen > 3) {
-          ctx.strokeStyle = `rgba(${rgb}, ${(0.18 * alpha).toFixed(2)})`;
-          ctx.lineWidth = Math.max(0.8, dr.r * 0.55);
+        if (dr.trail.length > 1) {
+          ctx.strokeStyle = `rgba(${trailRgb}, ${(0.22 * alpha).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.9, dr.r * 0.42);
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
           ctx.beginPath();
-          ctx.moveTo(dr.x, dr.startY);
+          ctx.moveTo(dr.trail[0].x, dr.trail[0].y);
+          for (let i = 1; i < dr.trail.length; i++) ctx.lineTo(dr.trail[i].x, dr.trail[i].y);
           ctx.lineTo(dr.x, dr.y);
           ctx.stroke();
         }
-        ctx.fillStyle = `rgba(${rgb}, ${(0.38 * alpha).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(dr.x, dr.y, dr.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = `rgba(${specRgb}, ${(0.62 * alpha).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(dr.x - dr.r * 0.3, dr.y - dr.r * 0.3, dr.r * 0.32, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = 0.92 * alpha;
+        const dw = dr.r * 3.0;
+        const dh = dr.r * 3.5;
+        ctx.drawImage(dropSprite, dr.x - dw * 0.5, dr.y - dh * 0.5, dw, dh);
         nextDrips.push(dr);
       }
+      ctx.globalAlpha = 1;
       rainState.drips = nextDrips;
 
-      // 4. Splash crowns on ledges & bottom edge
+      // 4. Crisp Mist Splashes (flattening micro-ellipse + 2 bounce micro-beads)
       const nextSp = [];
       for (const sp of rainState.splashes) {
-        ctx.strokeStyle = `rgba(${specRgb}, ${sp.alpha.toFixed(2)})`;
-        ctx.lineWidth = 1.05;
+        ctx.strokeStyle = `rgba(${specRgb}, ${sp.alpha.toFixed(3)})`;
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.3, 0, 0, Math.PI * 2);
         ctx.stroke();
+
+        ctx.fillStyle = `rgba(${specRgb}, ${(sp.alpha * 0.95).toFixed(3)})`;
+        for (const b of sp.beads) {
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.vy += 0.24 * dt;
+          ctx.beginPath();
+          ctx.arc(sp.x + b.x, sp.y + b.y, 0.95, 0, Math.PI * 2);
+          ctx.fill();
+        }
         sp.r += 0.72 * dt;
-        sp.alpha -= 0.024 * dt;
-        if (sp.alpha > 0 && sp.r < sp.maxR) nextSp.push(sp);
+        sp.alpha -= 0.032 * dt;
+        if (sp.alpha > 0.02 && sp.r < sp.maxR) nextSp.push(sp);
       }
       rainState.splashes = nextSp;
 
-      // 5. Realistic Glass Screen Droplets (lens highlight + bottom shadow + trickle trail)
-      const spawnChance = intensity === "heavy" ? 0.14 : intensity === "light" ? 0.04 : 0.08;
+      // 5. Realistic Glass Screen Droplets (stick-slip physics + coalesce + tapered wet trail polyline)
+      const spawnChance = intensity === "heavy" ? 0.14 : intensity === "light" ? 0.045 : 0.085;
       if (Math.random() < spawnChance * dt) spawnGlassDroplet(intensity);
 
-      const nextGlass = [];
-      for (const g of rainState.glassDrops) {
+      const glass = rainState.glassDrops;
+      const deadIdx = new Set();
+      for (let i = 0; i < glass.length; i++) {
+        if (deadIdx.has(i)) continue;
+        const g = glass[i];
         g.age += dt;
-        if (g.slide && g.age > 35) {
-          g.vy = Math.min(2.6, g.vy + 0.022 * dt);
+        g.burstTimer -= dt;
+
+        if (g.moving) {
+          g.vy = Math.min(2.7, g.vy + 0.06 * dt);
           g.y += g.vy * dt;
-          g.x += Math.sin(g.y * 0.055 + g.wobble) * 0.25 * dt;
-          if (!g.trail.length || Math.abs(g.y - g.trail[g.trail.length - 1].y) > 5) {
-            g.trail.push({ x: g.x, y: g.y, r: Math.max(0.8, g.r * 0.32), a: 0.22 });
-            if (g.trail.length > 16) g.trail.shift();
+          g.x += Math.sin(g.y * 0.055 + g.wobble) * 0.28 * dt;
+          const last = g.trail[g.trail.length - 1];
+          if (!last || Math.abs(g.y - last.y) > 5) {
+            g.trail.push({ x: g.x, y: g.y, a: 0.34 });
+            if (g.trail.length > 22) g.trail.shift();
           }
-        } else if (g.r < 4.4 && Math.random() < 0.008 * dt) {
-          g.r += 0.25;
-          if (g.r > 3.8) g.slide = true;
+          // Coalesce tiny nearby droplets along path
+          for (let j = 0; j < glass.length; j++) {
+            if (j === i || deadIdx.has(j)) continue;
+            const o = glass[j];
+            const dx = o.x - g.x;
+            const dy = o.y - g.y;
+            if (dx * dx + dy * dy < (g.r + o.r) * (g.r + o.r) * 0.85) {
+              g.r = Math.min(7.2, Math.sqrt(g.r * g.r + o.r * o.r * 0.5));
+              g.vy = Math.max(g.vy, 0.75);
+              deadIdx.add(j);
+            }
+          }
+          if (g.burstTimer <= 0) {
+            g.moving = false;
+            g.vy = 0;
+            g.burstTimer = 34 + Math.random() * 68;
+          }
+        } else {
+          if (g.r < 6.4 && Math.random() < 0.007 * dt) g.r += 0.18;
+          if (g.burstTimer <= 0 && g.r > 3.9) {
+            g.moving = true;
+            g.vy = 0.45 + Math.random() * 0.4;
+            g.burstTimer = 28 + Math.random() * 52;
+          }
         }
 
-        const lifeFade = g.age > g.maxAge - 45 ? Math.max(0, (g.maxAge - g.age) / 45) : 1;
-        if (lifeFade <= 0 || g.y > h + 20) continue;
+        const lifeFade = g.age > g.maxAge - 50 ? Math.max(0, (g.maxAge - g.age) / 50) : 1;
+        if (lifeFade <= 0 || g.y > h + 24) { deadIdx.add(i); continue; }
 
-        // Fading wet trail behind sliding screen droplets
-        for (const t of g.trail) {
-          t.a -= 0.003 * dt;
-          if (t.a > 0.02) {
-            ctx.fillStyle = `rgba(${rgb}, ${(t.a * lifeFade).toFixed(2)})`;
+        // Continuous tapered glossy wet trail behind sliding droplets
+        if (g.trail.length > 1) {
+          ctx.lineCap = "round";
+          for (let k = 1; k < g.trail.length; k++) {
+            const p0 = g.trail[k - 1];
+            const p1 = g.trail[k];
+            p1.a = Math.max(0, p1.a - 0.0028 * dt);
+            if (p1.a <= 0.015) continue;
+            const taper = k / g.trail.length;
+            ctx.strokeStyle = `rgba(${trailRgb}, ${(p1.a * lifeFade * taper).toFixed(3)})`;
+            ctx.lineWidth = Math.max(0.8, g.r * 0.48 * taper);
             ctx.beginPath();
-            ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
           }
         }
 
-        // Bottom refraction shadow crescent
-        ctx.fillStyle = `rgba(${rimShade}, ${(0.24 * lifeFade).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.ellipse(g.x, g.y + g.r * 0.22, g.r * 0.92, g.r * 1.12, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Translucent water bead body
-        ctx.fillStyle = `rgba(${rgb}, ${((isLightTheme ? 0.26 : 0.16) * lifeFade).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.ellipse(g.x, g.y, g.r * 0.88, g.r * (g.slide ? 1.24 : 1.04), 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Crisp rim highlight
-        ctx.strokeStyle = `rgba(${specRgb}, ${(0.42 * lifeFade).toFixed(2)})`;
-        ctx.lineWidth = 0.85;
-        ctx.beginPath();
-        ctx.ellipse(g.x, g.y, g.r * 0.86, g.r * (g.slide ? 1.2 : 1.02), 0, Math.PI * 0.15, Math.PI * 0.85);
-        ctx.stroke();
-
-        // Specular glint dot
-        ctx.fillStyle = `rgba(${specRgb}, ${(0.72 * lifeFade).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(g.x - g.r * 0.28, g.y - g.r * 0.34, Math.max(0.7, g.r * 0.26), 0, Math.PI * 2);
-        ctx.fill();
-
-        nextGlass.push(g);
+        ctx.globalAlpha = 0.94 * lifeFade;
+        const dw = g.r * 3.0;
+        const dh = g.r * (g.moving ? 3.65 : 3.4);
+        ctx.drawImage(dropSprite, g.x - dw * 0.5, g.y - dh * 0.5, dw, dh);
       }
-      rainState.glassDrops = nextGlass;
+      ctx.globalAlpha = 1;
+      rainState.glassDrops = glass.filter((_, idx) => !deadIdx.has(idx));
     };
 
     rainState.rafId = requestAnimationFrame(step);
@@ -777,7 +895,6 @@
   function stopRainCanvas() {
     rainState.running = false;
     rainState.intensity = "none";
-    rainState.isStorm = false;
     rainState.ledges = [];
     rainState.glassDrops = [];
     rainState.drips = [];
@@ -793,7 +910,7 @@
 
   function parseRainInfo(data) {
     const current = data?.current;
-    if (!current) return { intensity: "none", isStorm: false, label: "No data", code: null, precipMm: 0, probPct: null };
+    if (!current) return { intensity: "none", label: "No data", code: null, precipMm: 0, probPct: null };
 
     const code = Number(current.weather_code);
     const totalWet = Math.max(Number(current.rain) || 0, Number(current.showers) || 0, Number(current.precipitation) || 0);
@@ -818,29 +935,28 @@
       }
     }
 
-    const isStorm = stormCodes.includes(code) || stormCodes.includes(hCode);
-    if (stormCodes.includes(code)) return { intensity: "heavy", isStorm: true, label: "Thunderstorm", code, precipMm: round1(totalWet), probPct };
-    if (heavyCodes.includes(code) || totalWet >= 4.0) return { intensity: "heavy", isStorm, label: "Heavy rain", code, precipMm: round1(totalWet), probPct };
-    if (modCodes.includes(code) || totalWet >= 1.0) return { intensity: "moderate", isStorm, label: "Moderate rain", code, precipMm: round1(totalWet), probPct };
-    if (lightCodes.includes(code) || totalWet >= 0.05) return { intensity: "light", isStorm, label: "Light rain / drizzle", code, precipMm: round1(totalWet), probPct };
+    if (stormCodes.includes(code)) return { intensity: "heavy", label: "Heavy rain / thunderstorm", code, precipMm: round1(totalWet), probPct };
+    if (heavyCodes.includes(code) || totalWet >= 4.0) return { intensity: "heavy", label: "Heavy rain", code, precipMm: round1(totalWet), probPct };
+    if (modCodes.includes(code) || totalWet >= 1.0) return { intensity: "moderate", label: "Moderate rain", code, precipMm: round1(totalWet), probPct };
+    if (lightCodes.includes(code) || totalWet >= 0.05) return { intensity: "light", label: "Light rain / drizzle", code, precipMm: round1(totalWet), probPct };
 
     // Secondary check: current hourly slot predicts active rain/drizzle even if 15m snapshot briefly read 0
     if (hCode !== null && (stormCodes.includes(hCode) || heavyCodes.includes(hCode) || modCodes.includes(hCode) || lightCodes.includes(hCode) || hPrecip >= 0.1)) {
       const hInt = stormCodes.includes(hCode) || heavyCodes.includes(hCode) ? "moderate" : "light";
-      return { intensity: hInt, isStorm: stormCodes.includes(hCode), label: "Passing showers / drizzle", code: hCode, precipMm: round1(Math.max(totalWet, hPrecip)), probPct };
+      return { intensity: hInt, label: "Passing showers / drizzle", code: hCode, precipMm: round1(Math.max(totalWet, hPrecip)), probPct };
     }
 
-    return { intensity: "none", isStorm: false, label: "Dry / No rain", code, precipMm: round1(totalWet), probPct };
+    return { intensity: "none", label: "Dry / No rain", code, precipMm: round1(totalWet), probPct };
   }
 
   function applyRainFXFromState() {
     const mode = state.profile.rainFxMode || "auto";
     if (mode === "off") { stopRainCanvas(); return; }
-    if (mode === "preview") { startRainCanvas("moderate", false); return; }
-    if (mode === "storm") { startRainCanvas("heavy", true); return; }
+    if (mode === "preview") { startRainCanvas("moderate"); return; }
+    if (mode === "heavy" || mode === "storm") { startRainCanvas("heavy"); return; }
     const cache = state.settings.weatherCache;
     if (cache && Date.now() - cache.checkedAt < 30 * 60000 && cache.intensity !== "none") {
-      startRainCanvas(cache.intensity, Boolean(cache.isStorm));
+      startRainCanvas(cache.intensity);
     } else {
       stopRainCanvas();
     }
@@ -873,7 +989,6 @@
       state.settings.weatherCache = {
         checkedAt: Date.now(),
         intensity: info.intensity,
-        isStorm: info.isStorm,
         label: info.label,
         code: info.code,
         precipMm: info.precipMm,
@@ -1046,7 +1161,7 @@
     const bar = document.getElementById("timer-bar");
     bar.classList.remove("is-running");
     bar.classList.add("timer-done");
-    document.getElementById("timer-status-text").textContent = "OVER";
+    document.getElementById("timer-status-text").textContent = "Done";
     document.getElementById("timer-display").textContent = "--:--";
     document.getElementById("timer-progress-fill").style.width = "100%";
     document.getElementById("btn-timer-stop").classList.remove("hidden");
@@ -1101,7 +1216,7 @@
     bar.classList.remove("timer-done");
     bar.classList.add("is-running");
     document.getElementById("timer-done-overlay").classList.add("hidden");
-    document.getElementById("timer-status-text").textContent = "REST";
+    document.getElementById("timer-status-text").textContent = "Rest";
     document.getElementById("btn-timer-stop").classList.remove("hidden");
     document.querySelectorAll("[data-timer]").forEach((b) => b.classList.toggle("active", Number(b.dataset.timer) === seconds));
     updateTimerVisibility();
@@ -1123,7 +1238,7 @@
     const bar = document.getElementById("timer-bar");
     bar.classList.remove("timer-done", "is-running");
     document.getElementById("timer-done-overlay").classList.add("hidden");
-    document.getElementById("timer-status-text").textContent = "REST";
+    document.getElementById("timer-status-text").textContent = "Rest";
     document.getElementById("timer-display").textContent = "00:00";
     document.getElementById("timer-progress-fill").style.width = "0%";
     document.getElementById("btn-timer-stop").classList.add("hidden");
@@ -1947,7 +2062,7 @@
     document.getElementById("cardio-goal-ring").innerHTML = `
       <div class="ring-card-row">
         <svg class="ring-svg" viewBox="0 0 78 78">
-          <defs><linearGradient id="cardioRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#5a9469"/><stop offset="100%" stop-color="#d97724"/></linearGradient></defs>
+          <defs><linearGradient id="cardioRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3ed682"/><stop offset="100%" stop-color="#ff8c38"/></linearGradient></defs>
           <circle cx="39" cy="39" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="7.5" />
           <circle class="ring-progress-circle" cx="39" cy="39" r="${r}" fill="none" stroke="url(#cardioRingGrad)" stroke-width="7.5" stroke-linecap="round"
             stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 39 39)" />
@@ -2041,11 +2156,11 @@
     const pctPeak = peak > 0 ? Math.round((peak / maxHR) * 100) : 0;
 
     const zones = [
-      { tag: "Z1", name: "Recovery", lo: 0.5, hi: 0.6, col: "#8d7660" },
-      { tag: "Z2", name: "Aerobic Base", lo: 0.6, hi: 0.7, col: "#5a9469" },
-      { tag: "Z3", name: "Tempo", lo: 0.7, hi: 0.8, col: "#c9974c" },
-      { tag: "Z4", name: "Threshold", lo: 0.8, hi: 0.9, col: "#d97724" },
-      { tag: "Z5", name: "HIIT / Peak", lo: 0.9, hi: 1.0, col: "#bd4c3a" }
+      { tag: "Z1", name: "Recovery", lo: 0.5, hi: 0.6, col: "#b89676" },
+      { tag: "Z2", name: "Aerobic Base", lo: 0.6, hi: 0.7, col: "#3ed682" },
+      { tag: "Z3", name: "Tempo", lo: 0.7, hi: 0.8, col: "#f5b954" },
+      { tag: "Z4", name: "Threshold", lo: 0.8, hi: 0.9, col: "#ff8c38" },
+      { tag: "Z5", name: "HIIT / Peak", lo: 0.9, hi: 1.0, col: "#ff6b57" }
     ];
 
     const rows = zones.map((z) => {
@@ -2111,10 +2226,10 @@
       const bh = Math.max(x.mins > 0 ? 3 : 1, (x.mins / maxVal) * plotH);
       const bx = padL + idx * bw + 3;
       const by = padT + plotH - bh;
-      const col = x.mins >= goalDaily ? "#5a9469" : x.mins > 0 ? "#d97724" : "var(--surface-3)";
+      const col = x.mins >= goalDaily ? "#3ed682" : x.mins > 0 ? "#ff8c38" : "var(--surface-3)";
       return `
-        <rect class="mini-bar-rect" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${Math.max(4, bw - 6).toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="1"></rect>
-        ${idx % 2 === 1 ? `<text x="${(bx + (bw - 6) / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="var(--muted)" font-family="monospace">${escapeHtml(x.lbl)}</text>` : ""}
+        <rect class="mini-bar-rect" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${Math.max(4, bw - 6).toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="3"></rect>
+        ${idx % 2 === 1 ? `<text x="${(bx + (bw - 6) / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="var(--muted)">${escapeHtml(x.lbl)}</text>` : ""}
       `;
     }).join("");
 
@@ -2125,7 +2240,7 @@
       </div>
       <svg class="mini-bar-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
         <line x1="${padL}" y1="${refY.toFixed(1)}" x2="${W - padR}" y2="${refY.toFixed(1)}" stroke="var(--info)" stroke-dasharray="3,3" stroke-width="1"></line>
-        <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--info)" font-family="monospace">${Math.round(goalDaily)}</text>
+        <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--info)">${Math.round(goalDaily)}</text>
         <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border-strong)" stroke-width="1"></line>
         ${bars}
       </svg>
@@ -2277,24 +2392,24 @@
 
       const sysPts = bpEntries.map((v, i) => `${mapX(i).toFixed(1)},${mapY(Number(v.sys)).toFixed(1)}`).join(" ");
       const diaPts = bpEntries.map((v, i) => `${mapX(i).toFixed(1)},${mapY(Number(v.dia)).toFixed(1)}`).join(" ");
-      const sysDots = bpEntries.map((v, i) => `<circle cx="${mapX(i).toFixed(1)}" cy="${mapY(Number(v.sys)).toFixed(1)}" r="3.2" fill="#bd4c3a"></circle>`).join("");
-      const diaDots = bpEntries.map((v, i) => `<circle cx="${mapX(i).toFixed(1)}" cy="${mapY(Number(v.dia)).toFixed(1)}" r="3.2" fill="#c9974c"></circle>`).join("");
+      const sysDots = bpEntries.map((v, i) => `<circle cx="${mapX(i).toFixed(1)}" cy="${mapY(Number(v.sys)).toFixed(1)}" r="3.2" fill="#ff6b57"></circle>`).join("");
+      const diaDots = bpEntries.map((v, i) => `<circle cx="${mapX(i).toFixed(1)}" cy="${mapY(Number(v.dia)).toFixed(1)}" r="3.2" fill="#f5b954"></circle>`).join("");
 
       chartSvg = `
         <svg class="mini-bar-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
           <line x1="${padL}" y1="${refY.toFixed(1)}" x2="${W - padR}" y2="${refY.toFixed(1)}" stroke="var(--good)" stroke-dasharray="3,3" stroke-width="1"></line>
-          <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--good)" font-family="monospace">120</text>
-          <text x="${padL - 4}" y="${padT + 6}" text-anchor="end" font-size="8" fill="var(--muted)" font-family="monospace">${maxY}</text>
-          <text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="8" fill="var(--muted)" font-family="monospace">${minY}</text>
-          ${bpEntries.length > 1 ? `<polyline fill="none" stroke="#bd4c3a" stroke-width="2" points="${sysPts}"></polyline><polyline fill="none" stroke="#c9974c" stroke-width="2" points="${diaPts}"></polyline>` : ""}
+          <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--good)">120</text>
+          <text x="${padL - 4}" y="${padT + 6}" text-anchor="end" font-size="8" fill="var(--muted)">${maxY}</text>
+          <text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="8" fill="var(--muted)">${minY}</text>
+          ${bpEntries.length > 1 ? `<polyline fill="none" stroke="#ff6b57" stroke-width="2" points="${sysPts}"></polyline><polyline fill="none" stroke="#f5b954" stroke-width="2" points="${diaPts}"></polyline>` : ""}
           ${sysDots}${diaDots}
-          <text x="${padL}" y="${H - 5}" font-size="8.5" fill="var(--muted)" font-family="monospace">${escapeHtml(bpEntries[0].date.slice(5))}</text>
-          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="8.5" fill="var(--muted)" font-family="monospace">${escapeHtml(bpEntries[bpEntries.length - 1].date.slice(5))}</text>
+          <text x="${padL}" y="${H - 5}" font-size="8.5" fill="var(--muted)">${escapeHtml(bpEntries[0].date.slice(5))}</text>
+          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="8.5" fill="var(--muted)">${escapeHtml(bpEntries[bpEntries.length - 1].date.slice(5))}</text>
         </svg>
         <div class="chart-legend">
-          <span><span class="legend-dot" style="background:#bd4c3a"></span>Systolic</span>
-          <span><span class="legend-dot" style="background:#c9974c"></span>Diastolic</span>
-          <span><span class="legend-dot" style="background:#5a9469"></span>120 Optimal</span>
+          <span><span class="legend-dot" style="background:#ff6b57"></span>Systolic</span>
+          <span><span class="legend-dot" style="background:#f5b954"></span>Diastolic</span>
+          <span><span class="legend-dot" style="background:#3ed682"></span>120 Optimal</span>
         </div>
       `;
     }
@@ -2557,7 +2672,7 @@
     const barW = Math.min(34, slotW - 10);
     const refY = padT + plotH - (7 / maxH) * plotH;
 
-    const tierColor = (h) => (h < 6 ? "#bd4c3a" : h < 7 ? "#d4882a" : h <= 9.5 ? "#5a9469" : "#c9974c");
+    const tierColor = (h) => (h < 6 ? "#ff6b57" : h < 7 ? "#ffa834" : h <= 9.5 ? "#3ed682" : "#f5b954");
 
     const bars = recent.map((s, i) => {
       const h = Number(s.hours) || 0;
@@ -2566,10 +2681,10 @@
       const by = padT + plotH - bh;
       const col = tierColor(h);
       return `
-        <rect class="mini-bar-rect" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="1"></rect>
-        <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text)" font-family="monospace">${h}h</text>
-        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="8" fill="var(--muted)" font-family="monospace">${escapeHtml(s.date.slice(5))}</text>
-        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 2}" text-anchor="middle" font-size="7.5" fill="var(--info)" font-family="monospace">Q${s.quality || "-"}</text>
+        <rect class="mini-bar-rect" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="3"></rect>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text)">${h}h</text>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="8" fill="var(--muted)">${escapeHtml(s.date.slice(5))}</text>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 2}" text-anchor="middle" font-size="7.5" fill="var(--info)">Q${s.quality || "-"}</text>
       `;
     }).join("");
 
@@ -2784,14 +2899,14 @@
     document.getElementById("prof-activity").value = String(p.activity || 1.55);
     document.getElementById("prof-goal").value = p.goal || "recomp";
     document.getElementById("prof-city").value = p.city || "Cebu City";
-    document.getElementById("prof-rain-fx").value = p.rainFxMode || "auto";
+    document.getElementById("prof-rain-fx").value = p.rainFxMode === "storm" ? "heavy" : (p.rainFxMode || "auto");
     document.getElementById("prof-hip-wrap").classList.toggle("hidden", p.sex !== "female");
 
     const wc = state.settings.weatherCache;
     let weatherTxt = `${p.cityLabel || "Cebu City, Philippines"} • Checking weather...`;
     if (p.rainFxMode === "off") weatherTxt = "Rain animation turned off.";
-    else if (p.rainFxMode === "preview") weatherTxt = "Preview mode active (moderate rain + droplets & puddles).";
-    else if (p.rainFxMode === "storm") weatherTxt = "Preview mode active (heavy storm + lightning).";
+    else if (p.rainFxMode === "preview") weatherTxt = "Preview mode active (moderate rain + droplets & sheen).";
+    else if (p.rainFxMode === "heavy" || p.rainFxMode === "storm") weatherTxt = "Preview mode active (heavy rain + screen droplets).";
     else if (wc) {
       const checkedStr = wc.checkedAt ? getLocalTimeHHMM(new Date(wc.checkedAt)) : "";
       const parts = [
@@ -2892,7 +3007,7 @@
     const r = 30;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - score / 100);
-    const strokeCol = tier === "good" ? "#5a9469" : tier === "info" ? "#c9974c" : "#d97724";
+    const strokeCol = tier === "good" ? "#3ed682" : tier === "info" ? "#f5b954" : "#ff8c38";
 
     document.getElementById("trends-readiness-card").innerHTML = `
       <div class="readiness-row">
@@ -3104,8 +3219,8 @@
         }
       });
       renderLineChartSVG("trends-main-chart", [
-        { name: `Working Weight (${prefUnit})`, color: "#d97724", points: applyChartRange(ptsW) },
-        { name: `Est. 1RM (${prefUnit})`, color: "#c9974c", points: applyChartRange(ptsRM) }
+        { name: `Working Weight (${prefUnit})`, color: "#ff8c38", points: applyChartRange(ptsW) },
+        { name: `Est. 1RM (${prefUnit})`, color: "#f5b954", points: applyChartRange(ptsRM) }
       ]);
       return;
     }
@@ -3119,7 +3234,7 @@
           return { rawDate: v.date, label: v.date.slice(5), y, tip: `${v.date}: ${y} ${prefUnit}` };
         });
       const goalW = Number(state.profile.goalWeight) || undefined;
-      renderLineChartSVG("trends-main-chart", [{ name: `Weight (${prefUnit})`, color: "#5a9469", points: applyChartRange(pts) }], { refLine: goalW });
+      renderLineChartSVG("trends-main-chart", [{ name: `Weight (${prefUnit})`, color: "#3ed682", points: applyChartRange(pts) }], { refLine: goalW });
       return;
     }
 
@@ -3128,8 +3243,8 @@
         .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
         .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`));
       renderLineChartSVG("trends-main-chart", [
-        { name: "Systolic", color: "#bd4c3a", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.sys), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) },
-        { name: "Diastolic", color: "#c9974c", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.dia), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) }
+        { name: "Systolic", color: "#ff6b57", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.sys), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) },
+        { name: "Diastolic", color: "#f5b954", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.dia), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) }
       ], { refLine: 120 });
       return;
     }
@@ -3142,14 +3257,14 @@
           const drop = Number(c.peakHR) - Number(c.recHR);
           return { rawDate: c.date, label: c.date.slice(5), y: drop, tip: `${c.date}: ${drop} bpm drop (${c.peakHR}→${c.recHR})` };
         });
-      renderLineChartSVG("trends-main-chart", [{ name: "2-Min HR Drop (bpm)", color: "#d97724", points: applyChartRange(pts) }], { refLine: 22 });
+      renderLineChartSVG("trends-main-chart", [{ name: "2-Min HR Drop (bpm)", color: "#ff8c38", points: applyChartRange(pts) }], { refLine: 22 });
       return;
     }
 
     const sleepPts = [...state.sleep]
       .sort((a, b) => `${a.date}T${a.waketime || "00:00"}`.localeCompare(`${b.date}T${b.waketime || "00:00"}`))
       .map((s) => ({ rawDate: s.date, label: s.date.slice(5), y: Number(s.hours), tip: `${s.date} ${s.waketime || ""}: ${s.hours} hrs (Q ${s.quality || "-"}/5)` }));
-    renderLineChartSVG("trends-main-chart", [{ name: "Hours Slept", color: "#5a9469", points: applyChartRange(sleepPts) }], { refLine: 7 });
+    renderLineChartSVG("trends-main-chart", [{ name: "Hours Slept", color: "#3ed682", points: applyChartRange(sleepPts) }], { refLine: 7 });
   }
 
   function renderTrends() {

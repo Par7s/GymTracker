@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#12100d" />
+  <meta name="theme-color" content="#100e0c" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -40,24 +40,24 @@
       </div>
     </header>
 
-    <!-- Rest Timer Bar (Brutalist Chronograph Panel) -->
+    <!-- Rest Timer Bar -->
     <div class="timer-bar" id="timer-bar">
       <div class="timer-top-row">
         <div class="timer-dial">
-          <span class="timer-label" id="timer-status-text">REST</span>
+          <span class="timer-label" id="timer-status-text">Rest</span>
           <span class="timer-readout" id="timer-display">00:00</span>
         </div>
         <div class="timer-top-actions">
-          <button type="button" class="timer-btn timer-icon-btn" id="btn-timer-bell" title="Enable Android Notification Vibration" aria-label="Notification alert">BELL</button>
-          <button type="button" class="timer-btn timer-plus-btn hidden" id="btn-timer-plus15">+15</button>
-          <button type="button" class="timer-btn timer-stop-btn hidden" id="btn-timer-stop">STOP</button>
+          <button type="button" class="timer-btn timer-icon-btn" id="btn-timer-bell" title="Enable Android Notification Vibration" aria-label="Notification alert">&#128276;</button>
+          <button type="button" class="timer-btn timer-plus-btn hidden" id="btn-timer-plus15">+15s</button>
+          <button type="button" class="timer-btn timer-stop-btn hidden" id="btn-timer-stop">Stop</button>
         </div>
       </div>
       <div class="timer-presets-row">
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="60">60<span>s</span></button>
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="90">90<span>s</span></button>
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="120">2<span>m</span></button>
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="180">3<span>m</span></button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="60">60s</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="90">90s</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="120">2m</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="180">3m</button>
       </div>
       <div class="timer-track">
         <div class="timer-fill" id="timer-progress-fill"></div>
@@ -105,7 +105,7 @@
             <input type="date" id="workout-date" class="input" />
           </label>
           <label class="field">
-            <span>Session Label (optional)</span>
+            <span>Session Label</span>
             <input type="text" id="workout-title" class="input" placeholder="e.g. Upper Push/Pull" />
           </label>
         </div>
@@ -160,7 +160,7 @@
 
           <div class="muscle-map-info">
             <div class="prog-label-row">
-              <span>Session Progress</span>
+              <span>Progress</span>
               <span id="gym-progress-text">0 / 7 done</span>
             </div>
             <div class="prog-track">
@@ -656,7 +656,7 @@
               <select id="prof-rain-fx" class="input">
                 <option value="auto">Auto (When Raining)</option>
                 <option value="preview">Preview (Moderate Rain)</option>
-                <option value="storm">Preview (Heavy Storm)</option>
+                <option value="heavy">Preview (Heavy Rain)</option>
                 <option value="off">Off</option>
               </select>
             </label>
@@ -790,14 +790,13 @@
     </section>
   </main>
 
-  <!-- Full-Screen Rest Timer Done Overlay (Brutalist Liminal Afternoon Slate) -->
+  <!-- Full-Screen Rest Timer Done Overlay -->
   <div class="timer-done-overlay hidden" id="timer-done-overlay" role="alertdialog" aria-modal="true" aria-label="Rest timer complete">
     <div class="timer-done-frame">
-      <div class="timer-done-stamp">TIMER ENDED</div>
-      <div class="timer-done-headline">REST<br />OVER</div>
-      <div class="timer-done-rule"></div>
-      <div class="timer-done-sub">Step back under the bar.</div>
-      <div class="timer-done-tap">TAP ANYWHERE TO DISMISS</div>
+      <div class="timer-done-stamp">Rest Complete</div>
+      <div class="timer-done-headline">Time's Up</div>
+      <div class="timer-done-sub">Ready for your next set</div>
+      <div class="timer-done-tap">Tap anywhere to dismiss</div>
     </div>
   </div>
 
