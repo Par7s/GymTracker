@@ -385,87 +385,136 @@
     spritesTheme: null
   };
 
+  function bakeClearDroplet(drawPathFn, isLightTheme, specCfg) {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 80;
+    const g = c.getContext("2d");
+
+    // 1. Soft bottom-right contact shadow strictly OUTSIDE the droplet
+    g.save();
+    g.translate(1.4, 2.4);
+    drawPathFn(g);
+    g.strokeStyle = isLightTheme ? "rgba(24, 18, 12, 0.20)" : "rgba(0, 0, 0, 0.26)";
+    g.lineWidth = 3.2;
+    g.stroke();
+    g.restore();
+
+    // Erase any shadow inside the droplet so the center stays 100% transparent
+    g.save();
+    g.globalCompositeOperation = "destination-out";
+    drawPathFn(g);
+    g.fillStyle = "#000";
+    g.fill();
+    g.restore();
+
+    // 2. Razor-sharp dark refraction rim along contour
+    g.save();
+    drawPathFn(g);
+    g.strokeStyle = isLightTheme ? "rgba(24, 18, 12, 0.34)" : "rgba(0, 0, 0, 0.46)";
+    g.lineWidth = 2.2;
+    g.stroke();
+    g.restore();
+
+    // 3. Lower-edge caustic crescent & subtle lower 20% inner rim glow (center stays crystal clear)
+    g.save();
+    drawPathFn(g);
+    g.clip();
+
+    const innerGlow = g.createLinearGradient(0, specCfg.glowTop, 0, specCfg.glowBot);
+    innerGlow.addColorStop(0, "rgba(255, 255, 255, 0)");
+    innerGlow.addColorStop(1, isLightTheme ? "rgba(255, 255, 255, 0.26)" : "rgba(255, 255, 255, 0.20)");
+    g.fillStyle = innerGlow;
+    g.fillRect(0, specCfg.glowTop, 64, 80 - specCfg.glowTop);
+
+    // Clip to lower crescent for crisp silver-white inner caustic arc
+    g.beginPath();
+    g.rect(0, specCfg.caustY, 64, 80 - specCfg.caustY);
+    g.clip();
+
+    g.translate(0, -1.6);
+    drawPathFn(g);
+    g.strokeStyle = isLightTheme ? "rgba(255, 255, 255, 0.90)" : "rgba(255, 255, 255, 0.80)";
+    g.lineWidth = 2.4;
+    g.stroke();
+    g.restore();
+
+    // 4. Pinpoint upper-left specular glint
+    g.fillStyle = isLightTheme ? "rgba(255, 255, 255, 0.94)" : "rgba(255, 255, 255, 0.90)";
+    g.beginPath();
+    g.ellipse(specCfg.x, specCfg.y, specCfg.rx, specCfg.ry, -0.5, 0, Math.PI * 2);
+    g.fill();
+
+    return c;
+  }
+
   function buildRainSprites(isLightTheme) {
-    // 1. Glass water droplet sprite (48x56): shadow + dome + dark upper meniscus + caustic bottom glow + glint
-    const dropCanvas = document.createElement("canvas");
-    dropCanvas.width = 48;
-    dropCanvas.height = 56;
-    const dctx = dropCanvas.getContext("2d");
-    const cx = 24;
-    const cy = 28;
-    const r = 16;
+    // [0] Micro round bead
+    const micro = bakeClearDroplet((g) => {
+      g.beginPath();
+      g.arc(32, 42, 16, 0, Math.PI * 2);
+      g.closePath();
+    }, isLightTheme, { x: 25, y: 34, rx: 2.0, ry: 1.5, glowTop: 46, glowBot: 58, caustY: 46 });
 
-    // Soft lower-right drop shadow for glass depth
-    dctx.fillStyle = isLightTheme ? "rgba(34, 26, 18, 0.16)" : "rgba(0, 0, 0, 0.24)";
-    dctx.beginPath();
-    dctx.ellipse(cx + 1.5, cy + 3.2, r * 0.86, r * 1.02, 0, 0, Math.PI * 2);
-    dctx.fill();
+    // [1] Organic slightly asymmetric bead
+    const organic = bakeClearDroplet((g) => {
+      g.beginPath();
+      g.moveTo(31, 25);
+      g.bezierCurveTo(43, 24, 51, 34, 49, 46);
+      g.bezierCurveTo(48, 56, 39, 60, 30, 59);
+      g.bezierCurveTo(19, 58, 13, 49, 15, 38);
+      g.bezierCurveTo(16, 29, 22, 26, 31, 25);
+      g.closePath();
+    }, isLightTheme, { x: 24, y: 34, rx: 2.2, ry: 1.5, glowTop: 47, glowBot: 60, caustY: 47 });
 
-    // Translucent water dome
-    const domeGrad = dctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.1, cx, cy, r * 1.08);
-    if (isLightTheme) {
-      domeGrad.addColorStop(0, "rgba(255, 255, 255, 0.28)");
-      domeGrad.addColorStop(0.6, "rgba(110, 128, 142, 0.22)");
-      domeGrad.addColorStop(1, "rgba(82, 98, 112, 0.12)");
-    } else {
-      domeGrad.addColorStop(0, "rgba(226, 240, 248, 0.24)");
-      domeGrad.addColorStop(0.58, "rgba(180, 206, 224, 0.12)");
-      domeGrad.addColorStop(1, "rgba(155, 184, 204, 0.05)");
-    }
-    dctx.fillStyle = domeGrad;
-    dctx.beginPath();
-    dctx.ellipse(cx, cy, r * 0.88, r * 1.06, 0, 0, Math.PI * 2);
-    dctx.fill();
+    // [2] Hanging pear / teardrop bead
+    const pear = bakeClearDroplet((g) => {
+      g.beginPath();
+      g.moveTo(32, 16);
+      g.bezierCurveTo(37, 25, 48, 36, 48, 49);
+      g.bezierCurveTo(48, 59, 41, 65, 32, 65);
+      g.bezierCurveTo(23, 65, 16, 59, 16, 49);
+      g.bezierCurveTo(16, 36, 27, 25, 32, 16);
+      g.closePath();
+    }, isLightTheme, { x: 25, y: 40, rx: 2.1, ry: 1.6, glowTop: 50, glowBot: 65, caustY: 51 });
 
-    // Subtle dark upper inner meniscus arc
-    dctx.strokeStyle = isLightTheme ? "rgba(40, 50, 58, 0.24)" : "rgba(8, 12, 16, 0.30)";
-    dctx.lineWidth = 1.6;
-    dctx.beginPath();
-    dctx.ellipse(cx, cy, r * 0.84, r * 1.0, 0, Math.PI * 1.08, Math.PI * 1.92);
-    dctx.stroke();
+    // [3] Elongated sliding teardrop
+    const runner = bakeClearDroplet((g) => {
+      g.beginPath();
+      g.moveTo(32, 6);
+      g.bezierCurveTo(33, 18, 44, 38, 44, 54);
+      g.bezierCurveTo(44, 64, 39, 70, 32, 70);
+      g.bezierCurveTo(25, 70, 20, 64, 20, 54);
+      g.bezierCurveTo(20, 38, 31, 18, 32, 6);
+      g.closePath();
+    }, isLightTheme, { x: 27, y: 47, rx: 1.8, ry: 2.0, glowTop: 54, glowBot: 70, caustY: 56 });
 
-    // Bright bottom-inner caustic refraction glow
-    const caustGrad = dctx.createRadialGradient(cx, cy + r * 0.44, 0.5, cx, cy + r * 0.42, r * 0.62);
-    caustGrad.addColorStop(0, isLightTheme ? "rgba(255, 252, 245, 0.72)" : "rgba(255, 245, 226, 0.66)");
-    caustGrad.addColorStop(0.55, isLightTheme ? "rgba(235, 242, 248, 0.28)" : "rgba(226, 238, 246, 0.24)");
-    caustGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
-    dctx.fillStyle = caustGrad;
-    dctx.beginPath();
-    dctx.ellipse(cx, cy + r * 0.34, r * 0.66, r * 0.52, 0, 0, Math.PI * 2);
-    dctx.fill();
-
-    // Crisp upper-left specular glint
-    dctx.fillStyle = isLightTheme ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 250, 240, 0.86)";
-    dctx.beginPath();
-    dctx.ellipse(cx - r * 0.3, cy - r * 0.34, r * 0.21, r * 0.14, -0.55, 0, Math.PI * 2);
-    dctx.fill();
-
-    // 2. Pre-slanted tapered falling rain streak sprite (14x72)
+    // Ultra-thin near-vertical falling rain streak sprite (8x88)
     const streakCanvas = document.createElement("canvas");
-    streakCanvas.width = 14;
-    streakCanvas.height = 72;
+    streakCanvas.width = 8;
+    streakCanvas.height = 88;
     const sctx = streakCanvas.getContext("2d");
-    const sGrad = sctx.createLinearGradient(4, 0, 10, 72);
+    const sGrad = sctx.createLinearGradient(3, 2, 5, 86);
     if (isLightTheme) {
-      sGrad.addColorStop(0, "rgba(96, 112, 126, 0)");
-      sGrad.addColorStop(0.72, "rgba(92, 108, 122, 0.42)");
-      sGrad.addColorStop(0.92, "rgba(74, 90, 104, 0.68)");
-      sGrad.addColorStop(1, "rgba(96, 112, 126, 0)");
+      sGrad.addColorStop(0, "rgba(88, 102, 114, 0)");
+      sGrad.addColorStop(0.65, "rgba(88, 102, 114, 0.36)");
+      sGrad.addColorStop(0.92, "rgba(70, 82, 94, 0.56)");
+      sGrad.addColorStop(1, "rgba(88, 102, 114, 0)");
     } else {
-      sGrad.addColorStop(0, "rgba(218, 232, 242, 0)");
-      sGrad.addColorStop(0.74, "rgba(218, 232, 242, 0.46)");
-      sGrad.addColorStop(0.94, "rgba(248, 240, 226, 0.84)");
-      sGrad.addColorStop(1, "rgba(218, 232, 242, 0)");
+      sGrad.addColorStop(0, "rgba(220, 232, 240, 0)");
+      sGrad.addColorStop(0.68, "rgba(220, 232, 240, 0.42)");
+      sGrad.addColorStop(0.94, "rgba(248, 246, 242, 0.72)");
+      sGrad.addColorStop(1, "rgba(220, 232, 240, 0)");
     }
     sctx.strokeStyle = sGrad;
     sctx.lineCap = "round";
-    sctx.lineWidth = 2.6;
+    sctx.lineWidth = 1.4;
     sctx.beginPath();
-    sctx.moveTo(4, 2);
-    sctx.lineTo(10, 70);
+    sctx.moveTo(3, 2);
+    sctx.lineTo(5, 86);
     sctx.stroke();
 
-    return { dropSprite: dropCanvas, streakSprite: streakCanvas };
+    return { dropSprites: [micro, organic, pear, runner], streakSprite: streakCanvas };
   }
 
   function scanRainLedges() {
@@ -552,16 +601,16 @@
     const drops = [];
     for (let i = 0; i < count; i++) {
       const layer = i % 3;
-      const scale = layer === 0 ? 0.56 : layer === 1 ? 0.88 : 1.24;
+      const scale = layer === 0 ? 0.62 : layer === 1 ? 0.92 : 1.18;
       drops.push({
         layer,
-        x: Math.random() * (width + 120) - 60,
+        x: Math.random() * (width + 60) - 30,
         y: Math.random() * height,
-        dw: (layer === 0 ? 4.5 : layer === 1 ? 6.5 : 8.5),
-        dh: (22 + Math.random() * 18) * scale,
-        vy: (10.5 + Math.random() * 7) * scale,
-        vx: (0.95 + Math.random() * 0.55) * scale,
-        alpha: layer === 0 ? 0.16 : layer === 1 ? 0.28 : 0.44
+        dw: layer === 0 ? 2.8 : layer === 1 ? 3.8 : 4.8,
+        dh: (28 + Math.random() * 20) * scale,
+        vy: 9.5 + Math.random() * 5.5,
+        vx: 0.22 + Math.random() * 0.23,
+        alpha: layer === 0 ? 0.09 : layer === 1 ? 0.15 : 0.24
       });
     }
     return drops;
@@ -570,19 +619,25 @@
   function spawnGlassDroplet(intensity) {
     const w = rainState.width || window.innerWidth;
     const h = rainState.height || window.innerHeight;
-    const maxGlass = intensity === "heavy" ? 34 : intensity === "light" ? 16 : 24;
+    const maxGlass = intensity === "heavy" ? 18 : intensity === "light" ? 7 : 12;
     if (rainState.glassDrops.length >= maxGlass) return;
-    const r = 2.6 + Math.random() * (intensity === "heavy" ? 4.2 : 3.4);
+    const isMicro = Math.random() < 0.55;
+    const size = isMicro ? (5 + Math.random() * 3) : (9 + Math.random() * 5);
+    const spriteIdx = isMicro
+      ? (Math.random() < 0.5 ? 0 : 1)
+      : (Math.random() < 0.45 ? 1 : 2);
     rainState.glassDrops.push({
-      x: 14 + Math.random() * Math.max(40, w - 28),
-      y: 24 + Math.random() * Math.max(80, h - 104),
-      r,
+      x: 16 + Math.random() * Math.max(40, w - 32),
+      y: 28 + Math.random() * Math.max(80, h - 112),
+      size,
+      spriteIdx,
+      isMicro,
       vy: 0,
-      moving: Math.random() < 0.28 && r > 4.2,
-      burstTimer: 22 + Math.random() * 55,
+      moving: false,
+      burstTimer: 40 + Math.random() * 90,
       wobble: Math.random() * Math.PI * 2,
       age: 0,
-      maxAge: 340 + Math.random() * 380,
+      maxAge: 360 + Math.random() * 440,
       trail: []
     });
   }
@@ -601,9 +656,9 @@
     canvas.classList.remove("hidden");
     resizeRainCanvas();
 
-    const count = intensity === "heavy" ? 125 : intensity === "light" ? 50 : 85;
+    const count = intensity === "heavy" ? 108 : intensity === "light" ? 42 : 72;
     rainState.drops = makeRainDrops(count, rainState.width, rainState.height);
-    const seedGlass = intensity === "heavy" ? 20 : intensity === "light" ? 10 : 16;
+    const seedGlass = intensity === "heavy" ? 11 : intensity === "light" ? 4 : 7;
     for (let i = 0; i < seedGlass; i++) spawnGlassDroplet(intensity);
     scanRainLedges();
 
@@ -624,47 +679,46 @@
         rainState.sprites = buildRainSprites(isLightTheme);
         rainState.spritesTheme = isLightTheme;
       }
-      const { dropSprite, streakSprite } = rainState.sprites;
-      const sheenRgb = isLightTheme ? "96, 118, 134" : "220, 236, 246";
-      const trailRgb = isLightTheme ? "92, 112, 128" : "216, 234, 246";
-      const specRgb = isLightTheme ? "255, 252, 246" : "255, 248, 234";
+      const { dropSprites, streakSprite } = rainState.sprites;
+      const specRgb = isLightTheme ? "255, 252, 246" : "255, 250, 242";
+      const trackHi = isLightTheme ? "255, 255, 255" : "255, 255, 255";
+      const trackLo = isLightTheme ? "24, 18, 12" : "0, 0, 0";
 
       const w = rainState.width;
       const h = rainState.height;
       const stickyBottom = rainState.stickyBottom || 0;
       ctx.clearRect(0, 0, w, h);
 
-      // 1. 3-Depth Falling Rain Streaks (single drawImage per drop)
-      const splashCap = 24;
+      // 1. Calm Thin Near-Vertical Falling Rain Streaks
+      const splashCap = 16;
       for (const d of rainState.drops) {
         const prevY = d.y;
         d.x += d.vx * dt;
         d.y += d.vy * dt;
 
-        // Foreground streaks hitting cached visible card/nav ledges
         if (d.layer >= 1 && d.y > stickyBottom) {
           for (const l of rainState.ledges) {
             if (l.y > stickyBottom + 2 && l.y < h && d.x >= l.x && d.x <= l.x + l.w && prevY <= l.y && d.y >= l.y) {
-              if (Math.random() < (l.isNav ? 0.5 : 0.26)) {
-                l.wetness = Math.min(1.0, l.wetness + (intensity === "heavy" ? 0.095 : 0.06));
+              if (Math.random() < (l.isNav ? 0.36 : 0.16)) {
+                l.wetness = Math.min(1.0, l.wetness + (intensity === "heavy" ? 0.07 : 0.045));
                 l.lastHitX = d.x;
-                l.lastHitAlpha = 0.65;
+                l.lastHitAlpha = 0.34;
                 if (rainState.splashes.length < splashCap) {
                   rainState.splashes.push({
                     x: d.x,
                     y: l.y,
-                    r: 1.4,
-                    maxR: 7.5 + Math.random() * 4.5,
-                    alpha: isLightTheme ? 0.44 : 0.42,
+                    r: 1.0,
+                    maxR: 4.0 + Math.random() * 2.0,
+                    alpha: isLightTheme ? 0.32 : 0.30,
                     fixed: l.isNav,
                     beads: [
-                      { x: 0, y: 0, vx: -0.9 - Math.random() * 0.8, vy: -1.6 - Math.random() * 0.9 },
-                      { x: 0, y: 0, vx: 0.9 + Math.random() * 0.8, vy: -1.5 - Math.random() * 0.9 }
+                      { x: 0, y: 0, vx: -0.6 - Math.random() * 0.5, vy: -1.1 - Math.random() * 0.6 },
+                      { x: 0, y: 0, vx: 0.6 + Math.random() * 0.5, vy: -1.0 - Math.random() * 0.6 }
                     ]
                   });
                 }
                 d.y = -32 - Math.random() * 40;
-                d.x = Math.random() * (w + 120) - 60;
+                d.x = Math.random() * (w + 60) - 30;
                 break;
               }
             }
@@ -674,149 +728,165 @@
         ctx.globalAlpha = d.alpha;
         ctx.drawImage(streakSprite, d.x - d.dw * 0.5, d.y - d.dh * 0.5, d.dw, d.dh);
 
-        if (d.y > h + 16) {
-          if (d.layer === 2 && rainState.splashes.length < splashCap) {
+        if (d.y > h + 20) {
+          if (d.layer === 2 && rainState.splashes.length < splashCap && Math.random() < 0.45) {
             rainState.splashes.push({
               x: d.x,
               y: h - 3,
-              r: 1.6,
-              maxR: 8.5 + Math.random() * 4,
-              alpha: 0.3,
+              r: 1.0,
+              maxR: 4.2 + Math.random() * 1.8,
+              alpha: 0.24,
               fixed: true,
               beads: [
-                { x: 0, y: 0, vx: -0.8 - Math.random() * 0.7, vy: -1.4 - Math.random() * 0.7 },
-                { x: 0, y: 0, vx: 0.8 + Math.random() * 0.7, vy: -1.3 - Math.random() * 0.7 }
+                { x: 0, y: 0, vx: -0.5 - Math.random() * 0.4, vy: -0.9 - Math.random() * 0.5 },
+                { x: 0, y: 0, vx: 0.5 + Math.random() * 0.4, vy: -0.9 - Math.random() * 0.5 }
               ]
             });
           }
           d.y = -32 - Math.random() * 20;
-          d.x = Math.random() * (w + 120) - 60;
+          d.x = Math.random() * (w + 60) - 30;
         }
-        if (d.x > w + 50) d.x = -40;
+        if (d.x > w + 30) d.x = -20;
       }
       ctx.globalAlpha = 1;
 
-      // 2. Natural Top-Edge Wet Sheen on Cards & Nav + Clinging Drip Spawns
-      const dripCap = intensity === "heavy" ? 18 : 12;
+      // 2. Ultra-Subtle 1px Top-Edge Whisper Sheen & Sparse Drip Spawns
+      const dripCap = intensity === "heavy" ? 6 : intensity === "light" ? 2 : 4;
       for (const l of rainState.ledges) {
         if (l.y < stickyBottom + 2 || l.y > h - 4) continue;
         l.wetness = Math.max(0.02, l.wetness - 0.00055 * dt);
-        l.lastHitAlpha = Math.max(0, l.lastHitAlpha - 0.022 * dt);
+        l.lastHitAlpha = Math.max(0, l.lastHitAlpha - 0.024 * dt);
 
-        if (l.wetness > 0.05) {
-          const sheenH = 1.5 + l.wetness * 1.0;
+        if (l.wetness > 0.06) {
           const sGrad = ctx.createLinearGradient(l.x, 0, l.x + l.w, 0);
-          const midA = ((isLightTheme ? 0.24 : 0.2) * l.wetness).toFixed(3);
-          sGrad.addColorStop(0, `rgba(${sheenRgb}, 0)`);
-          sGrad.addColorStop(0.14, `rgba(${sheenRgb}, ${midA})`);
-          sGrad.addColorStop(0.5, `rgba(${specRgb}, ${((isLightTheme ? 0.34 : 0.28) * l.wetness).toFixed(3)})`);
-          sGrad.addColorStop(0.86, `rgba(${sheenRgb}, ${midA})`);
-          sGrad.addColorStop(1, `rgba(${sheenRgb}, 0)`);
+          const midA = (0.14 * l.wetness).toFixed(3);
+          sGrad.addColorStop(0, `rgba(${specRgb}, 0)`);
+          sGrad.addColorStop(0.2, `rgba(${specRgb}, ${midA})`);
+          sGrad.addColorStop(0.5, `rgba(${specRgb}, ${(0.16 * l.wetness).toFixed(3)})`);
+          sGrad.addColorStop(0.8, `rgba(${specRgb}, ${midA})`);
+          sGrad.addColorStop(1, `rgba(${specRgb}, 0)`);
           ctx.fillStyle = sGrad;
-          ctx.fillRect(l.x, l.y - sheenH * 0.45, l.w, sheenH);
+          ctx.fillRect(l.x, l.y - 0.5, l.w, 1);
 
           if (l.lastHitAlpha > 0.03) {
             const hx = Math.max(l.x + 12, Math.min(l.x + l.w - 12, l.lastHitX));
-            const hGrad = ctx.createLinearGradient(hx - 20, 0, hx + 20, 0);
+            const hGrad = ctx.createLinearGradient(hx - 14, 0, hx + 14, 0);
             hGrad.addColorStop(0, `rgba(${specRgb}, 0)`);
-            hGrad.addColorStop(0.5, `rgba(${specRgb}, ${(l.lastHitAlpha * 0.48).toFixed(3)})`);
+            hGrad.addColorStop(0.5, `rgba(${specRgb}, ${(l.lastHitAlpha * 0.42).toFixed(3)})`);
             hGrad.addColorStop(1, `rgba(${specRgb}, 0)`);
             ctx.fillStyle = hGrad;
-            ctx.fillRect(hx - 20, l.y - 1.2, 40, 2.4);
+            ctx.fillRect(hx - 14, l.y - 0.6, 28, 1.2);
           }
         }
 
-        if (!l.isNav && l.wetness > 0.34 && rainState.drips.length < dripCap) {
+        if (!l.isNav && l.wetness > 0.42 && rainState.drips.length < dripCap) {
           l.dripCd -= dt;
           if (l.dripCd <= 0) {
-            l.wetness = Math.max(0.12, l.wetness - 0.12);
-            l.dripCd = intensity === "heavy" ? 36 + Math.random() * 55 : 68 + Math.random() * 95;
-            const sx = l.x + 10 + Math.random() * Math.max(20, l.w - 20);
+            l.wetness = Math.max(0.14, l.wetness - 0.16);
+            l.dripCd = intensity === "heavy" ? 65 + Math.random() * 90 : 120 + Math.random() * 140;
+            const sx = l.x + 12 + Math.random() * Math.max(20, l.w - 24);
             rainState.drips.push({
               x: sx,
               y: l.y + 1,
               startY: l.y + 1,
-              r: 2.0,
-              maxR: 3.4 + Math.random() * 1.1,
-              vy: 0.32,
-              maxFall: Math.min(l.h - 10, 62 + Math.random() * 118),
-              grow: 22 + Math.random() * 24,
+              size: 7 + Math.random() * 2,
+              maxSize: 8.5 + Math.random() * 2.5,
+              vy: 0.25,
+              maxFall: Math.min(l.h - 12, 56 + Math.random() * 110),
+              grow: 26 + Math.random() * 28,
               wobble: Math.random() * Math.PI * 2,
-              trail: [{ x: sx, y: l.y + 1 }]
+              trail: [{ x: sx, y: l.y + 1, a: 0.85 }]
             });
           }
         }
       }
 
-      // 3. Flowing Card Drips (dropSprite + thin wet rivulet polyline)
+      // 3. Sparse Clear Card Drips (dropSprites[2]/[3] + ultra-subtle double-edge track)
       const nextDrips = [];
       for (const dr of rainState.drips) {
         if (dr.grow > 0) {
           dr.grow -= dt;
-          dr.r = Math.min(dr.maxR, dr.r + 0.055 * dt);
+          dr.size = Math.min(dr.maxSize, dr.size + 0.04 * dt);
         } else {
-          dr.vy = Math.min(3.2, dr.vy + 0.065 * dt);
+          dr.vy = Math.min(2.4, dr.vy + 0.05 * dt);
           dr.y += dr.vy * dt;
-          dr.x += Math.sin(dr.y * 0.08 + dr.wobble) * 0.2 * dt;
+          dr.x += Math.sin(dr.y * 0.08 + dr.wobble) * 0.16 * dt;
           const last = dr.trail[dr.trail.length - 1];
           if (!last || Math.abs(dr.y - last.y) > 5) {
-            dr.trail.push({ x: dr.x, y: dr.y });
-            if (dr.trail.length > 26) dr.trail.shift();
+            dr.trail.push({ x: dr.x, y: dr.y, a: 1 });
+            if (dr.trail.length > 20) dr.trail.shift();
           }
         }
         const fallLen = dr.y - dr.startY;
-        const alpha = fallLen > dr.maxFall - 22 ? Math.max(0, (dr.maxFall - fallLen) / 22) : 1;
+        const alpha = fallLen > dr.maxFall - 24 ? Math.max(0, (dr.maxFall - fallLen) / 24) : 1;
         if (alpha <= 0 || dr.y > h + 16) continue;
 
         if (dr.trail.length > 1) {
-          ctx.strokeStyle = `rgba(${trailRgb}, ${(0.22 * alpha).toFixed(3)})`;
-          ctx.lineWidth = Math.max(0.9, dr.r * 0.42);
           ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          ctx.beginPath();
-          ctx.moveTo(dr.trail[0].x, dr.trail[0].y);
-          for (let i = 1; i < dr.trail.length; i++) ctx.lineTo(dr.trail[i].x, dr.trail[i].y);
-          ctx.lineTo(dr.x, dr.y);
-          ctx.stroke();
+          ctx.lineWidth = 0.75;
+          for (let k = 1; k < dr.trail.length; k++) {
+            const p0 = dr.trail[k - 1];
+            const p1 = dr.trail[k];
+            p1.a = Math.max(0, p1.a - 0.0085 * dt);
+            if (p1.a <= 0.02) continue;
+            const fa = p1.a * alpha;
+            ctx.strokeStyle = `rgba(${trackHi}, ${(0.08 * fa).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(p0.x - 0.45, p0.y);
+            ctx.lineTo(p1.x - 0.45, p1.y);
+            ctx.stroke();
+            ctx.strokeStyle = `rgba(${trackLo}, ${(0.09 * fa).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(p0.x + 0.45, p0.y);
+            ctx.lineTo(p1.x + 0.45, p1.y);
+            ctx.stroke();
+          }
         }
+        const spr = dr.grow > 0 ? dropSprites[2] : dropSprites[3];
+        const dw = dr.size;
+        const dh = dr.size * 1.25;
         ctx.globalAlpha = 0.92 * alpha;
-        const dw = dr.r * 3.0;
-        const dh = dr.r * 3.5;
-        ctx.drawImage(dropSprite, dr.x - dw * 0.5, dr.y - dh * 0.5, dw, dh);
+        ctx.drawImage(spr, dr.x - dw * 0.5, dr.y - dh * 0.58, dw, dh);
         nextDrips.push(dr);
       }
       ctx.globalAlpha = 1;
       rainState.drips = nextDrips;
 
-      // 4. Crisp Mist Splashes (flattening micro-ellipse + 2 bounce micro-beads)
+      // 4. Delicate Micro-Splashes (4–6px ellipse + 2 tiny 0.7px bounce flecks)
       const nextSp = [];
       for (const sp of rainState.splashes) {
         ctx.strokeStyle = `rgba(${specRgb}, ${sp.alpha.toFixed(3)})`;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.3, 0, 0, Math.PI * 2);
+        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.28, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = `rgba(${specRgb}, ${(sp.alpha * 0.95).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${specRgb}, ${(sp.alpha * 0.9).toFixed(3)})`;
         for (const b of sp.beads) {
           b.x += b.vx * dt;
           b.y += b.vy * dt;
-          b.vy += 0.24 * dt;
+          b.vy += 0.2 * dt;
           ctx.beginPath();
-          ctx.arc(sp.x + b.x, sp.y + b.y, 0.95, 0, Math.PI * 2);
+          ctx.arc(sp.x + b.x, sp.y + b.y, 0.7, 0, Math.PI * 2);
           ctx.fill();
         }
-        sp.r += 0.72 * dt;
-        sp.alpha -= 0.032 * dt;
+        sp.r += 0.55 * dt;
+        sp.alpha -= 0.036 * dt;
         if (sp.alpha > 0.02 && sp.r < sp.maxR) nextSp.push(sp);
       }
       rainState.splashes = nextSp;
 
-      // 5. Realistic Glass Screen Droplets (stick-slip physics + coalesce + tapered wet trail polyline)
-      const spawnChance = intensity === "heavy" ? 0.14 : intensity === "light" ? 0.045 : 0.085;
+      // 5. Sparse Crystal-Clear Glass Droplets (organic mix, max 2–4 sliding, hair-thin track)
+      const spawnChance = intensity === "heavy" ? 0.08 : intensity === "light" ? 0.025 : 0.045;
       if (Math.random() < spawnChance * dt) spawnGlassDroplet(intensity);
 
       const glass = rainState.glassDrops;
+      const maxSliding = intensity === "heavy" ? 4 : intensity === "light" ? 2 : 3;
+      let slidingCount = 0;
+      for (const item of glass) {
+        if (item.moving) slidingCount += 1;
+      }
+
       const deadIdx = new Set();
       for (let i = 0; i < glass.length; i++) {
         if (deadIdx.has(i)) continue;
@@ -825,65 +895,74 @@
         g.burstTimer -= dt;
 
         if (g.moving) {
-          g.vy = Math.min(2.7, g.vy + 0.06 * dt);
+          g.vy = Math.min(2.2, g.vy + 0.05 * dt);
           g.y += g.vy * dt;
-          g.x += Math.sin(g.y * 0.055 + g.wobble) * 0.28 * dt;
+          g.x += Math.sin(g.y * 0.055 + g.wobble) * 0.22 * dt;
           const last = g.trail[g.trail.length - 1];
           if (!last || Math.abs(g.y - last.y) > 5) {
-            g.trail.push({ x: g.x, y: g.y, a: 0.34 });
+            g.trail.push({ x: g.x, y: g.y, a: 1 });
             if (g.trail.length > 22) g.trail.shift();
           }
-          // Coalesce tiny nearby droplets along path
+          // Coalesce tiny nearby micro-beads along path
           for (let j = 0; j < glass.length; j++) {
             if (j === i || deadIdx.has(j)) continue;
             const o = glass[j];
+            const rad = (g.size + o.size) * 0.38;
             const dx = o.x - g.x;
             const dy = o.y - g.y;
-            if (dx * dx + dy * dy < (g.r + o.r) * (g.r + o.r) * 0.85) {
-              g.r = Math.min(7.2, Math.sqrt(g.r * g.r + o.r * o.r * 0.5));
-              g.vy = Math.max(g.vy, 0.75);
+            if (dx * dx + dy * dy < rad * rad) {
+              g.size = Math.min(15, Math.sqrt(g.size * g.size + o.size * o.size * 0.4));
+              g.vy = Math.max(g.vy, 0.7);
               deadIdx.add(j);
             }
           }
           if (g.burstTimer <= 0) {
             g.moving = false;
             g.vy = 0;
-            g.burstTimer = 34 + Math.random() * 68;
+            g.burstTimer = 46 + Math.random() * 88;
+            slidingCount = Math.max(0, slidingCount - 1);
           }
-        } else {
-          if (g.r < 6.4 && Math.random() < 0.007 * dt) g.r += 0.18;
-          if (g.burstTimer <= 0 && g.r > 3.9) {
+        } else if (!g.isMicro) {
+          if (g.size < 13.5 && Math.random() < 0.005 * dt) g.size += 0.3;
+          if (g.burstTimer <= 0 && slidingCount < maxSliding && g.size >= 10) {
             g.moving = true;
-            g.vy = 0.45 + Math.random() * 0.4;
-            g.burstTimer = 28 + Math.random() * 52;
+            slidingCount += 1;
+            g.vy = 0.42 + Math.random() * 0.35;
+            g.burstTimer = 30 + Math.random() * 58;
           }
         }
 
-        const lifeFade = g.age > g.maxAge - 50 ? Math.max(0, (g.maxAge - g.age) / 50) : 1;
+        const lifeFade = g.age > g.maxAge - 55 ? Math.max(0, (g.maxAge - g.age) / 55) : 1;
         if (lifeFade <= 0 || g.y > h + 24) { deadIdx.add(i); continue; }
 
-        // Continuous tapered glossy wet trail behind sliding droplets
+        // Barely-there clear water track behind sliding drops (fades in ~120 frames)
         if (g.trail.length > 1) {
           ctx.lineCap = "round";
+          ctx.lineWidth = 0.8;
           for (let k = 1; k < g.trail.length; k++) {
             const p0 = g.trail[k - 1];
             const p1 = g.trail[k];
-            p1.a = Math.max(0, p1.a - 0.0028 * dt);
-            if (p1.a <= 0.015) continue;
-            const taper = k / g.trail.length;
-            ctx.strokeStyle = `rgba(${trailRgb}, ${(p1.a * lifeFade * taper).toFixed(3)})`;
-            ctx.lineWidth = Math.max(0.8, g.r * 0.48 * taper);
+            p1.a = Math.max(0, p1.a - 0.0084 * dt);
+            if (p1.a <= 0.02) continue;
+            const fa = p1.a * lifeFade;
+            ctx.strokeStyle = `rgba(${trackHi}, ${(0.09 * fa).toFixed(3)})`;
             ctx.beginPath();
-            ctx.moveTo(p0.x, p0.y);
-            ctx.lineTo(p1.x, p1.y);
+            ctx.moveTo(p0.x - 0.5, p0.y);
+            ctx.lineTo(p1.x - 0.5, p1.y);
+            ctx.stroke();
+            ctx.strokeStyle = `rgba(${trackLo}, ${(0.10 * fa).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(p0.x + 0.5, p0.y);
+            ctx.lineTo(p1.x + 0.5, p1.y);
             ctx.stroke();
           }
         }
 
+        const drawIdx = g.moving ? 3 : (!g.isMicro && g.trail.length > 0 ? 2 : g.spriteIdx);
+        const dw = g.size;
+        const dh = g.size * 1.25;
         ctx.globalAlpha = 0.94 * lifeFade;
-        const dw = g.r * 3.0;
-        const dh = g.r * (g.moving ? 3.65 : 3.4);
-        ctx.drawImage(dropSprite, g.x - dw * 0.5, g.y - dh * 0.5, dw, dh);
+        ctx.drawImage(dropSprites[drawIdx], g.x - dw * 0.5, g.y - dh * 0.56, dw, dh);
       }
       ctx.globalAlpha = 1;
       rainState.glassDrops = glass.filter((_, idx) => !deadIdx.has(idx));
