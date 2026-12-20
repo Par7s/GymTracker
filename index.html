@@ -19,40 +19,45 @@
   <canvas id="weather-fx" class="weather-fx hidden" aria-hidden="true"></canvas>
   <canvas id="confetti-fx" class="confetti-fx hidden" aria-hidden="true"></canvas>
 
-  <header class="app-header">
-    <div class="header-left">
-      <div class="brand-row">
-        <span class="brand-dot" id="net-dot" title="Status"></span>
-        <h1>IronVital</h1>
+  <div class="top-sticky-shell" id="top-sticky-shell">
+    <header class="app-header">
+      <div class="header-left">
+        <div class="brand-row">
+          <span class="brand-dot" id="net-dot" title="Status"></span>
+          <h1>IronVital</h1>
+        </div>
+        <p class="header-sub" id="header-greeting">Personal Gym &amp; Health Log</p>
       </div>
-      <p class="header-sub" id="header-greeting">Personal Gym &amp; Health Log</p>
-    </div>
 
-    <div class="header-actions">
-      <button type="button" class="icon-btn hidden" id="btn-install" title="Install App">Install</button>
-      <button type="button" class="icon-btn" id="btn-wakelock" title="Keep screen awake in gym">Awake: Off</button>
-      <button type="button" class="icon-btn" id="btn-theme" title="Toggle Dark/Light Theme">Light</button>
-    </div>
-  </header>
+      <div class="header-actions">
+        <button type="button" class="icon-btn hidden" id="btn-install" title="Install App">Install</button>
+        <button type="button" class="icon-btn" id="btn-wakelock" title="Keep screen awake in gym">Awake: Off</button>
+        <button type="button" class="icon-btn" id="btn-theme" title="Toggle Dark/Light Theme">Light</button>
+      </div>
+    </header>
 
-  <!-- Rest Timer Bar -->
-  <div class="timer-bar" id="timer-bar">
-    <div class="timer-row">
-      <div class="timer-left">
-        <span class="timer-label" id="timer-status-text">Rest</span>
-        <span class="timer-readout" id="timer-display">00:00</span>
+    <!-- Rest Timer Bar (Large Gym Touch Targets) -->
+    <div class="timer-bar" id="timer-bar">
+      <div class="timer-top-row">
+        <div class="timer-left">
+          <span class="timer-label" id="timer-status-text">Rest Timer</span>
+          <span class="timer-readout" id="timer-display">00:00</span>
+        </div>
+        <div class="timer-top-actions">
+          <button type="button" class="timer-btn timer-icon-btn" id="btn-timer-bell" title="Enable Android Notification Vibration" aria-label="Notification alert">&#128276;</button>
+          <button type="button" class="timer-btn timer-plus-btn hidden" id="btn-timer-plus15">+15s</button>
+          <button type="button" class="timer-btn timer-stop-btn hidden" id="btn-timer-stop">Stop</button>
+        </div>
       </div>
-      <div class="timer-btns">
-        <button type="button" class="chip-btn" id="btn-timer-bell" title="Enable Android Notification Vibration">&#128276;</button>
-        <button type="button" class="chip-btn" data-timer="60">60s</button>
-        <button type="button" class="chip-btn" data-timer="90">90s</button>
-        <button type="button" class="chip-btn" data-timer="120">2m</button>
-        <button type="button" class="chip-btn hidden" id="btn-timer-plus15">+15s</button>
-        <button type="button" class="chip-btn danger-chip hidden" id="btn-timer-stop">Stop</button>
+      <div class="timer-presets-row">
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="60">60s</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="90">90s</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="120">2m</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="180">3m</button>
       </div>
-    </div>
-    <div class="timer-track">
-      <div class="timer-fill" id="timer-progress-fill"></div>
+      <div class="timer-track">
+        <div class="timer-fill" id="timer-progress-fill"></div>
+      </div>
     </div>
   </div>
 
@@ -164,6 +169,20 @@
           </div>
         </div>
 
+        <div class="gym-tools-row mt-sm">
+          <div class="auto-rest-wrap">
+            <span class="hint-inline">Auto-Rest on set:</span>
+            <select id="auto-rest-select" class="input compact-select" aria-label="Auto-start rest timer on set completion">
+              <option value="0">Off</option>
+              <option value="60">60s</option>
+              <option value="90">90s</option>
+              <option value="120">2m</option>
+              <option value="180">3m</option>
+            </select>
+          </div>
+          <button type="button" class="ghost-btn small hidden" id="btn-toggle-collapse-done">Expand Done</button>
+        </div>
+
         <div id="exercise-cards" class="exercise-list"></div>
 
         <div class="add-exercise-box">
@@ -269,6 +288,13 @@
         <div class="card-header-row">
           <h2>Log Cardio / Indoor Cycling</h2>
           <span class="pill pill-info hidden" id="editing-cardio-badge">Editing Entry</span>
+        </div>
+
+        <div class="preset-chips-row mb-sm" id="cardio-presets">
+          <button type="button" class="chip-btn" data-cardio-preset="walk20">20m Walk</button>
+          <button type="button" class="chip-btn" data-cardio-preset="walk30">30m Treadmill</button>
+          <button type="button" class="chip-btn" data-cardio-preset="hiit5">5&times; HIIT Bike</button>
+          <button type="button" class="chip-btn" data-cardio-preset="hiit10">10&times; HIIT Bike</button>
         </div>
 
         <div class="mode-switch">
@@ -424,7 +450,18 @@
             <input type="number" inputmode="decimal" step="0.1" id="vitals-waist" class="input" placeholder="e.g. 84" />
           </label>
         </div>
-        <p class="hint-text">Saving weight (and waist) automatically syncs your Profile.</p>
+        <p class="hint-text">You can log Blood Pressure, Weight, or Waist separately. Saving Weight or Waist auto-syncs your Profile.</p>
+
+        <div class="field mt-sm">
+          <span>Reading Context (optional)</span>
+          <div class="preset-chips-row" id="vitals-context-row">
+            <button type="button" class="chip-btn" data-bp-ctx="Morning">Morning</button>
+            <button type="button" class="chip-btn" data-bp-ctx="Night">Night</button>
+            <button type="button" class="chip-btn" data-bp-ctx="Seated 5m">Seated 5m</button>
+            <button type="button" class="chip-btn" data-bp-ctx="Post-Coffee">Post-Coffee</button>
+            <button type="button" class="chip-btn" data-bp-ctx="Stressed">Stressed</button>
+          </div>
+        </div>
 
         <label class="field mt-sm">
           <span>Daily Notes</span>
@@ -453,7 +490,10 @@
       <div class="card">
         <div class="card-header-row">
           <h2>Sleep Tracker</h2>
-          <span class="pill pill-info hidden" id="editing-sleep-badge">Editing Entry</span>
+          <div class="row-gap">
+            <button type="button" class="ghost-btn small" id="btn-sleep-wake-now">Wake = Now</button>
+            <span class="pill pill-info hidden" id="editing-sleep-badge">Editing Entry</span>
+          </div>
         </div>
 
         <div class="grid-3">
@@ -488,6 +528,16 @@
           </div>
         </div>
         <p class="hint-text" id="sleep-quality-desc">3 — Average: woke up groggy or had brief wake-ups.</p>
+
+        <div class="sleep-target-row mt-sm">
+          <span class="hint-inline">Daily sleep target:</span>
+          <select id="sleep-target-select" class="input compact-select" aria-label="Daily sleep target hours">
+            <option value="6.5">6.5 hrs</option>
+            <option value="7">7 hrs</option>
+            <option value="7.5">7.5 hrs</option>
+            <option value="8">8 hrs</option>
+          </select>
+        </div>
 
         <label class="field mt-sm">
           <span>Sleep Notes</span>
@@ -572,7 +622,7 @@
 
           <div class="grid-2 mt-sm">
             <label class="field">
-              <span>Goal Weight (optional)</span>
+              <span>Goal Weight (<span id="prof-goal-weight-unit">lbs</span>, optional)</span>
               <input type="number" inputmode="decimal" step="0.1" id="prof-goal-weight" class="input" placeholder="e.g. 145" />
             </label>
             <label class="field">
@@ -622,12 +672,16 @@
               <span>Rain Animation</span>
               <select id="prof-rain-fx" class="input">
                 <option value="auto">Auto (When Raining)</option>
-                <option value="preview">Always On (Test)</option>
+                <option value="preview">Preview (Moderate Rain)</option>
+                <option value="storm">Preview (Heavy Storm)</option>
                 <option value="off">Off</option>
               </select>
             </label>
           </div>
-          <p class="hint-text" id="prof-weather-status"></p>
+          <div class="weather-status-row mt-sm">
+            <p class="hint-text flex-1" id="prof-weather-status" style="margin:0;"></p>
+            <button type="button" class="ghost-btn small" id="btn-refresh-weather">Refresh</button>
+          </div>
 
           <button type="button" class="primary-btn full-width mt-md" id="btn-save-profile">Save Profile</button>
         </div>
@@ -709,12 +763,16 @@
       </div>
 
       <div class="card">
-        <h2>Excel (.xlsx) Export &amp; Backups</h2>
+        <div class="card-header-row">
+          <h2>Excel (.xlsx) Export &amp; Backups</h2>
+          <span class="hint-text" id="export-last-backup-line" style="margin:0;"></span>
+        </div>
         <p class="hint-text">Exports a 6-sheet Excel workbook: Workouts, Cardio, BP &amp; Weight, Sleep, Profile Summary, and Personal Records.</p>
 
         <div class="stack-gap mt-sm">
           <button type="button" class="primary-btn full-width" id="btn-export-xlsx">Download Excel Workbook (.xlsx)</button>
           <button type="button" class="secondary-btn full-width hidden" id="btn-share-xlsx">Share Excel (.xlsx) via Android</button>
+          <button type="button" class="secondary-btn full-width" id="btn-export-csv">Export Filtered History (.csv)</button>
         </div>
 
         <div class="divider"></div>
@@ -749,37 +807,13 @@
     </section>
   </main>
 
-  <!-- Barbell Plate & Warm-Up Calculator Modal -->
-  <div class="modal-backdrop hidden" id="plate-modal" role="dialog" aria-modal="true">
-    <div class="modal-card">
-      <div class="card-header-row">
-        <h2 id="plate-modal-title">Plate Calculator</h2>
-        <button type="button" class="ghost-btn small" id="btn-close-plates">Close</button>
-      </div>
-      <div class="grid-2">
-        <label class="field">
-          <span>Working Weight</span>
-          <div class="input-unit-wrap">
-            <input type="number" inputmode="decimal" step="0.5" id="plate-weight-input" class="input" />
-            <button type="button" class="unit-toggle" id="plate-unit-toggle">lbs</button>
-          </div>
-        </label>
-        <label class="field">
-          <span>Barbell</span>
-          <select id="plate-bar-select" class="input">
-            <option value="45">45 lbs Standard</option>
-            <option value="35">35 lbs Bar</option>
-            <option value="20">20 kg Olympic</option>
-            <option value="15">15 kg Bar</option>
-          </select>
-        </label>
-      </div>
-      <div class="plate-visual-wrap mt-md" id="plate-visual"></div>
-      <div class="plate-breakdown mt-sm" id="plate-breakdown"></div>
-      <div class="warmup-box mt-md">
-        <h3>Suggested Warm-Up Ramp</h3>
-        <div id="plate-warmup-list" class="warmup-grid"></div>
-      </div>
+  <!-- Full-Screen Rest Timer Done Overlay -->
+  <div class="timer-done-overlay hidden" id="timer-done-overlay" role="alertdialog" aria-modal="true" aria-label="Rest timer complete">
+    <div class="timer-done-content">
+      <div class="timer-done-badge">REST COMPLETE</div>
+      <div class="timer-done-time">00:00</div>
+      <div class="timer-done-sub">Time for your next set</div>
+      <div class="timer-done-tap">Tap anywhere to dismiss</div>
     </div>
   </div>
 

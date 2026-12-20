@@ -1,4 +1,4 @@
-const CACHE_NAME = "ironvital-cache-v12";
+const CACHE_NAME = "ironvital-cache-v13";
 
 const CORE_ASSETS = [
   "./",
