@@ -117,7 +117,6 @@
         timerTotalMs: 0,
         autoRestSec: 0,
         weeklyCardioGoal: 150,
-        sleepTargetHours: 7,
         weatherCache: null
       },
       profile: {
@@ -202,7 +201,6 @@
   let expandedHistoryIds = new Set();
   let editingCardioId = null;
   let editingVitalsId = null;
-  let vitalsSelectedCtx = "";
   let editingSleepId = null;
   let cardioMode = "steady";
   let historyFilter = "all";
@@ -293,7 +291,7 @@
   function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#05070c" : "#ffffff");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#12100d" : "#e5dcc8");
     document.getElementById("btn-theme").textContent = theme === "dark" ? "Light" : "Dark";
   }
 
@@ -313,7 +311,7 @@
     canvas.height = window.innerHeight;
     canvas.classList.remove("hidden");
 
-    const colors = ["#22d3a6", "#38bdf8", "#818cf8", "#facc15", "#f472b6"];
+    const colors = ["#d97724", "#c9974c", "#5a9469", "#e0ad48", "#f0e5d0"];
     const w = canvas.width;
     const h = canvas.height;
 
@@ -540,20 +538,20 @@
       const h = rainState.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Storm lightning tint
+      // Storm lightning tint (warm sodium-cream dusk flash)
       if (rainState.isStorm) {
         if (rainState.flashAlpha <= 0 && Math.random() < 0.0028 * dt) rainState.flashAlpha = 0.14;
         if (rainState.flashAlpha > 0) {
-          ctx.fillStyle = `rgba(186, 230, 253, ${rainState.flashAlpha.toFixed(3)})`;
+          ctx.fillStyle = `rgba(240, 229, 208, ${rainState.flashAlpha.toFixed(3)})`;
           ctx.fillRect(0, 0, w, h * 0.42);
           rainState.flashAlpha = Math.max(0, rainState.flashAlpha - 0.008 * dt);
         }
       }
 
       const isLightTheme = document.documentElement.getAttribute("data-theme") === "light";
-      const rgb = isLightTheme ? "14, 116, 144" : "148, 224, 255";
-      const specRgb = isLightTheme ? "255, 255, 255" : "224, 242, 254";
-      const rimShade = isLightTheme ? "15, 23, 42" : "2, 6, 23";
+      const rgb = isLightTheme ? "92, 74, 52" : "214, 200, 174";
+      const specRgb = isLightTheme ? "250, 243, 230" : "245, 232, 205";
+      const rimShade = isLightTheme ? "34, 26, 18" : "12, 10, 7";
       const stickyBottom = rainState.stickyBottom || 0;
 
       // 1. Falling rain streaks + ledge collisions
@@ -862,7 +860,8 @@
   async function refreshWeather(force = false) {
     if (state.profile.rainFxMode !== "auto") { applyRainFXFromState(); return; }
     const cache = state.settings.weatherCache;
-    if (!force && cache && Date.now() - cache.checkedAt < 5 * 60000) { applyRainFXFromState(); return; }
+    // Slight 5s buffer so a 5-minute setInterval never gets skipped by timer drift
+    if (!force && cache && Date.now() - cache.checkedAt < 295000) { applyRainFXFromState(); return; }
     if (!navigator.onLine) { applyRainFXFromState(); return; }
     try {
       const lat = state.profile.cityLat ?? 10.3157;
@@ -895,7 +894,7 @@
     }
   });
 
-  // -------------------- Wake Lock & PWA Install --------------------
+  // -------------------- Wake Lock, Fullscreen & PWA Install --------------------
   let wakeLock = null;
   async function toggleWakeLock() {
     const btn = document.getElementById("btn-wakelock");
@@ -905,19 +904,52 @@
         await wakeLock.release();
         wakeLock = null;
         btn.classList.remove("active");
-        btn.textContent = "Awake: Off";
+        btn.textContent = "Awake";
       } else {
         wakeLock = await navigator.wakeLock.request("screen");
         btn.classList.add("active");
-        btn.textContent = "Awake: On";
+        btn.textContent = "Awake!";
         wakeLock.addEventListener("release", () => {
           wakeLock = null;
           btn.classList.remove("active");
-          btn.textContent = "Awake: Off";
+          btn.textContent = "Awake";
         });
       }
     } catch { showToast("Could not lock screen awake."); }
   }
+
+  function updateFullscreenBtn() {
+    const btn = document.getElementById("btn-fullscreen");
+    if (!btn) return;
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    btn.classList.toggle("active", isFs);
+    btn.textContent = isFs ? "Exit" : "Full";
+  }
+
+  async function toggleFullscreen() {
+    const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    try {
+      if (isFs) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else {
+        const el = document.documentElement;
+        if (el.requestFullscreen) {
+          try { await el.requestFullscreen({ navigationUI: "hide" }); }
+          catch { await el.requestFullscreen(); }
+        } else if (el.webkitRequestFullscreen) {
+          el.webkitRequestFullscreen();
+        } else {
+          showToast("Fullscreen API not supported here — install as PWA for full screen.");
+        }
+      }
+    } catch {
+      showToast("Fullscreen blocked by browser. Try installing to Home Screen.");
+    }
+  }
+
+  document.addEventListener("fullscreenchange", updateFullscreenBtn);
+  document.addEventListener("webkitfullscreenchange", updateFullscreenBtn);
 
   let deferredInstallPrompt = null;
   window.addEventListener("beforeinstallprompt", (e) => {
@@ -1011,9 +1043,11 @@
 
     isTimerRinging = true;
     chimeLoopCount = 0;
-    document.getElementById("timer-bar").classList.add("timer-done");
-    document.getElementById("timer-status-text").textContent = "DONE (TAP)";
-    document.getElementById("timer-display").textContent = "00:00";
+    const bar = document.getElementById("timer-bar");
+    bar.classList.remove("is-running");
+    bar.classList.add("timer-done");
+    document.getElementById("timer-status-text").textContent = "OVER";
+    document.getElementById("timer-display").textContent = "--:--";
     document.getElementById("timer-progress-fill").style.width = "100%";
     document.getElementById("btn-timer-stop").classList.remove("hidden");
     document.getElementById("timer-done-overlay").classList.remove("hidden");
@@ -1063,9 +1097,11 @@
     state.settings.timerEndAt = Date.now() + totalMs;
     saveState();
 
-    document.getElementById("timer-bar").classList.remove("timer-done");
+    const bar = document.getElementById("timer-bar");
+    bar.classList.remove("timer-done");
+    bar.classList.add("is-running");
     document.getElementById("timer-done-overlay").classList.add("hidden");
-    document.getElementById("timer-status-text").textContent = "Rest Timer";
+    document.getElementById("timer-status-text").textContent = "REST";
     document.getElementById("btn-timer-stop").classList.remove("hidden");
     document.querySelectorAll("[data-timer]").forEach((b) => b.classList.toggle("active", Number(b.dataset.timer) === seconds));
     updateTimerVisibility();
@@ -1084,9 +1120,10 @@
     state.settings.timerTotalMs = 0;
     saveState();
 
-    document.getElementById("timer-bar").classList.remove("timer-done");
+    const bar = document.getElementById("timer-bar");
+    bar.classList.remove("timer-done", "is-running");
     document.getElementById("timer-done-overlay").classList.add("hidden");
-    document.getElementById("timer-status-text").textContent = "Rest Timer";
+    document.getElementById("timer-status-text").textContent = "REST";
     document.getElementById("timer-display").textContent = "00:00";
     document.getElementById("timer-progress-fill").style.width = "0%";
     document.getElementById("btn-timer-stop").classList.add("hidden");
@@ -1099,6 +1136,7 @@
     if (!endAt) return;
     const diff = Date.now() - endAt;
     if (diff < 0) {
+      document.getElementById("timer-bar").classList.add("is-running");
       document.getElementById("btn-timer-stop").classList.remove("hidden");
       updateTimerVisibility();
       updateTimerDisplay();
@@ -1909,7 +1947,7 @@
     document.getElementById("cardio-goal-ring").innerHTML = `
       <div class="ring-card-row">
         <svg class="ring-svg" viewBox="0 0 78 78">
-          <defs><linearGradient id="cardioRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#22d3a6"/></linearGradient></defs>
+          <defs><linearGradient id="cardioRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#5a9469"/><stop offset="100%" stop-color="#d97724"/></linearGradient></defs>
           <circle cx="39" cy="39" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="7.5" />
           <circle class="ring-progress-circle" cx="39" cy="39" r="${r}" fill="none" stroke="url(#cardioRingGrad)" stroke-width="7.5" stroke-linecap="round"
             stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 39 39)" />
@@ -1995,6 +2033,106 @@
     `;
   }
 
+  function renderCardioHRZones(peakHR) {
+    const card = document.getElementById("cardio-hr-zones-card");
+    if (!card) return;
+    const maxHR = computeProfileStats().estMaxHR || 190;
+    const peak = Number(peakHR) || 0;
+    const pctPeak = peak > 0 ? Math.round((peak / maxHR) * 100) : 0;
+
+    const zones = [
+      { tag: "Z1", name: "Recovery", lo: 0.5, hi: 0.6, col: "#8d7660" },
+      { tag: "Z2", name: "Aerobic Base", lo: 0.6, hi: 0.7, col: "#5a9469" },
+      { tag: "Z3", name: "Tempo", lo: 0.7, hi: 0.8, col: "#c9974c" },
+      { tag: "Z4", name: "Threshold", lo: 0.8, hi: 0.9, col: "#d97724" },
+      { tag: "Z5", name: "HIIT / Peak", lo: 0.9, hi: 1.0, col: "#bd4c3a" }
+    ];
+
+    const rows = zones.map((z) => {
+      const loBpm = Math.round(maxHR * z.lo);
+      const hiBpm = Math.round(maxHR * z.hi);
+      const active = peak > 0 && peak >= loBpm && (z.tag === "Z5" ? true : peak < hiBpm);
+      const barW = Math.round(z.hi * 100);
+      return `
+        <div class="hr-zone-row ${active ? "is-active" : ""}">
+          <span class="hr-zone-tag">${z.tag}</span>
+          <div class="hr-zone-track">
+            <div class="hr-zone-fill" style="width:${barW}%;background:${z.col};">${z.name}${active ? " • YOU" : ""}</div>
+          </div>
+          <span class="hr-zone-bpm">${loBpm}–${hiBpm}</span>
+        </div>
+      `;
+    }).join("");
+
+    const factTxt = cardioMode === "cycling"
+      ? "Short 30s hard / 60s easy intervals push VO2 max and EPOC (post-exercise oxygen burn) while keeping total joint impact low."
+      : "Sustained Zone 2 (60–70% max HR) builds mitochondrial density, lowers resting BP over time, and aids strength recovery.";
+
+    card.innerHTML = `
+      <div class="card-header-row">
+        <h2>Heart Rate Training Zones</h2>
+        <span class="pill pill-info">Max ~${maxHR} bpm</span>
+      </div>
+      <div class="hr-zone-list">${rows}</div>
+      <div class="fact-note">
+        <b>Physiology Note${peak ? ` • Peak ${peak} bpm (${pctPeak}%)` : ""}</b>
+        ${escapeHtml(factTxt)}
+      </div>
+    `;
+  }
+
+  function renderCardio14dChart() {
+    const card = document.getElementById("cardio-14d-chart-card");
+    if (!card) return;
+    const goalDaily = round1((Math.max(10, Number(state.settings.weeklyCardioGoal) || 150)) / 7);
+    const byDate = {};
+    state.cardio.forEach((c) => {
+      byDate[c.date] = (byDate[c.date] || 0) + (Number(c.duration) || 0);
+    });
+
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400000);
+      const iso = getLocalDateISO(d);
+      days.push({ iso, lbl: iso.slice(8), mins: round1(byDate[iso] || 0) });
+    }
+
+    const total14 = round1(days.reduce((s, x) => s + x.mins, 0));
+    const activeCount = days.filter((x) => x.mins > 0).length;
+    const maxVal = Math.max(goalDaily * 1.4, 20, ...days.map((x) => x.mins));
+
+    const W = 360, H = 128, padL = 26, padR = 8, padT = 12, padB = 22;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const bw = plotW / 14;
+    const mapY = (v) => padT + plotH - (v / maxVal) * plotH;
+    const refY = mapY(goalDaily);
+
+    const bars = days.map((x, idx) => {
+      const bh = Math.max(x.mins > 0 ? 3 : 1, (x.mins / maxVal) * plotH);
+      const bx = padL + idx * bw + 3;
+      const by = padT + plotH - bh;
+      const col = x.mins >= goalDaily ? "#5a9469" : x.mins > 0 ? "#d97724" : "var(--surface-3)";
+      return `
+        <rect class="mini-bar-rect" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${Math.max(4, bw - 6).toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="1"></rect>
+        ${idx % 2 === 1 ? `<text x="${(bx + (bw - 6) / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="var(--muted)" font-family="monospace">${escapeHtml(x.lbl)}</text>` : ""}
+      `;
+    }).join("");
+
+    card.innerHTML = `
+      <div class="card-header-row">
+        <h2>14-Day Cardio Minutes</h2>
+        <span class="pill pill-good">${total14}m • ${activeCount}/14 days</span>
+      </div>
+      <svg class="mini-bar-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+        <line x1="${padL}" y1="${refY.toFixed(1)}" x2="${W - padR}" y2="${refY.toFixed(1)}" stroke="var(--info)" stroke-dasharray="3,3" stroke-width="1"></line>
+        <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--info)" font-family="monospace">${Math.round(goalDaily)}</text>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border-strong)" stroke-width="1"></line>
+        ${bars}
+      </svg>
+      <p class="hint-text">Dashed line = daily pace (~${Math.round(goalDaily)} min/day) to hit your weekly target.</p>
+    `;
+  }
+
   function renderLiveCardioPreview() {
     updateCardioEstimates();
     const peak = document.getElementById("cardio-peak-hr").value;
@@ -2013,14 +2151,15 @@
     const container = document.getElementById("cardio-live-feedback");
     if (!alerts.length && !barHtml) {
       container.innerHTML = `<p class="hint-text">Enter Peak HR and 2-Min Recovery HR to grade your heart rate recovery.</p>`;
-      return;
+    } else {
+      container.innerHTML = barHtml + alerts.map((a) => `
+        <div class="alert-box ${a.tier}">
+          <div class="alert-title"><span>${escapeHtml(a.title)}</span><span class="pill pill-${a.tier}">${escapeHtml(a.badge)}</span></div>
+          <p class="alert-desc">${escapeHtml(a.desc)}</p>
+        </div>
+      `).join("");
     }
-    container.innerHTML = barHtml + alerts.map((a) => `
-      <div class="alert-box ${a.tier}">
-        <div class="alert-title"><span>${escapeHtml(a.title)}</span><span class="pill pill-${a.tier}">${escapeHtml(a.badge)}</span></div>
-        <p class="alert-desc">${escapeHtml(a.desc)}</p>
-      </div>
-    `).join("");
+    renderCardioHRZones(pVal);
   }
 
   function renderCardioRecent() {
@@ -2050,6 +2189,7 @@
     if (!editingCardioId) document.getElementById("cardio-date").value = getLocalDateISO();
     renderCardioGoalRing();
     renderLiveCardioPreview();
+    renderCardio14dChart();
     renderCardioRecent();
   }
 
@@ -2102,21 +2242,93 @@
   }
 
   // -------------------- TAB 3: VITALS --------------------
-  function updateVitalsCtxUI() {
-    document.querySelectorAll("#vitals-context-row .chip-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.bpCtx === vitalsSelectedCtx);
-    });
-  }
-
   function clearVitalsForm() {
     ["vitals-sys", "vitals-dia", "vitals-pulse", "vitals-weight", "vitals-waist", "vitals-notes"].forEach((id) => {
       document.getElementById(id).value = "";
     });
-    vitalsSelectedCtx = "";
-    updateVitalsCtxUI();
     document.getElementById("vitals-date").value = getLocalDateISO();
     document.getElementById("vitals-time").value = getLocalTimeHHMM();
     document.getElementById("vitals-weight-unit").textContent = state.settings.defaultWeightUnit;
+  }
+
+  function renderVitalsSparklineCard(sample) {
+    const card = document.getElementById("vitals-sparkline-card");
+    if (!card) return;
+    const bpEntries = [...state.vitals]
+      .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
+      .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`))
+      .slice(-10);
+
+    const sys = Number(sample?.sys) || 0;
+    const dia = Number(sample?.dia) || 0;
+    const pp = sys && dia ? sys - dia : null;
+    const map = sys && dia ? Math.round(dia + (sys - dia) / 3) : null;
+
+    let chartSvg = `<p class="hint-text">Log at least 1 BP reading to plot your recent systolic &amp; diastolic curve.</p>`;
+    if (bpEntries.length) {
+      const W = 360, H = 132, padL = 32, padR = 12, padT = 12, padB = 22;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const allY = bpEntries.flatMap((v) => [Number(v.sys), Number(v.dia)]).concat([120]);
+      const minY = Math.max(40, Math.floor(Math.min(...allY) - 8));
+      const maxY = Math.ceil(Math.max(...allY) + 8);
+      const mapX = (i) => bpEntries.length <= 1 ? padL + plotW / 2 : padL + (i / (bpEntries.length - 1)) * plotW;
+      const mapY = (y) => padT + plotH - ((y - minY) / (maxY - minY)) * plotH;
+      const refY = mapY(120);
+
+      const sysPts = bpEntries.map((v, i) => `${mapX(i).toFixed(1)},${mapY(Number(v.sys)).toFixed(1)}`).join(" ");
+      const diaPts = bpEntries.map((v, i) => `${mapX(i).toFixed(1)},${mapY(Number(v.dia)).toFixed(1)}`).join(" ");
+      const sysDots = bpEntries.map((v, i) => `<circle cx="${mapX(i).toFixed(1)}" cy="${mapY(Number(v.sys)).toFixed(1)}" r="3.2" fill="#bd4c3a"></circle>`).join("");
+      const diaDots = bpEntries.map((v, i) => `<circle cx="${mapX(i).toFixed(1)}" cy="${mapY(Number(v.dia)).toFixed(1)}" r="3.2" fill="#c9974c"></circle>`).join("");
+
+      chartSvg = `
+        <svg class="mini-bar-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+          <line x1="${padL}" y1="${refY.toFixed(1)}" x2="${W - padR}" y2="${refY.toFixed(1)}" stroke="var(--good)" stroke-dasharray="3,3" stroke-width="1"></line>
+          <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--good)" font-family="monospace">120</text>
+          <text x="${padL - 4}" y="${padT + 6}" text-anchor="end" font-size="8" fill="var(--muted)" font-family="monospace">${maxY}</text>
+          <text x="${padL - 4}" y="${padT + plotH}" text-anchor="end" font-size="8" fill="var(--muted)" font-family="monospace">${minY}</text>
+          ${bpEntries.length > 1 ? `<polyline fill="none" stroke="#bd4c3a" stroke-width="2" points="${sysPts}"></polyline><polyline fill="none" stroke="#c9974c" stroke-width="2" points="${diaPts}"></polyline>` : ""}
+          ${sysDots}${diaDots}
+          <text x="${padL}" y="${H - 5}" font-size="8.5" fill="var(--muted)" font-family="monospace">${escapeHtml(bpEntries[0].date.slice(5))}</text>
+          <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="8.5" fill="var(--muted)" font-family="monospace">${escapeHtml(bpEntries[bpEntries.length - 1].date.slice(5))}</text>
+        </svg>
+        <div class="chart-legend">
+          <span><span class="legend-dot" style="background:#bd4c3a"></span>Systolic</span>
+          <span><span class="legend-dot" style="background:#c9974c"></span>Diastolic</span>
+          <span><span class="legend-dot" style="background:#5a9469"></span>120 Optimal</span>
+        </div>
+      `;
+    }
+
+    const hemTiles = pp !== null ? `
+      <div class="metrics-grid mt-sm">
+        <div class="metric-tile">
+          <div class="metric-label">Pulse Pressure</div>
+          <div class="metric-val">${pp} mmHg</div>
+          <div class="metric-sub">Typical resting: 30–50 mmHg</div>
+        </div>
+        <div class="metric-tile">
+          <div class="metric-label">Mean Arterial (MAP)</div>
+          <div class="metric-val">${map} mmHg</div>
+          <div class="metric-sub">Normal range: 70–100 mmHg</div>
+        </div>
+      </div>
+    ` : "";
+
+    card.innerHTML = `
+      <h2>Recent BP Curve &amp; Reference</h2>
+      ${chartSvg}
+      ${hemTiles}
+      <div class="bp-ref-table">
+        <div class="bp-ref-row" style="border-left-color:var(--good);"><span>Normal (Optimal)</span><span>&lt;120 / &lt;80</span></div>
+        <div class="bp-ref-row" style="border-left-color:var(--info);"><span>Borderline</span><span>120–134 / 80–84</span></div>
+        <div class="bp-ref-row" style="border-left-color:var(--warn);"><span>High Home BP (PSH)</span><span>&ge;135 / &ge;85</span></div>
+        <div class="bp-ref-row" style="border-left-color:var(--danger);"><span>Hypertension</span><span>&ge;140 / &ge;90</span></div>
+      </div>
+      <div class="fact-note">
+        <b>Reading Protocol</b>
+        Sit quietly 5 mins with feet flat and arm supported at heart level. Avoid caffeine, nicotine, or heavy lifting for 30 mins prior for accurate trends.
+      </div>
+    `;
   }
 
   function renderLiveVitalsPreview() {
@@ -2132,7 +2344,11 @@
       ? { date, sys, dia, pulse, weightVal, weightUnit, waistCm }
       : getSortedVitalsDesc()[0];
     const container = document.getElementById("vitals-live-feedback");
-    if (!sample) { container.innerHTML = `<p class="hint-text">Enter BP, Weight, or Waist above to see gauges and 7-log averages.</p>`; return; }
+    if (!sample) {
+      container.innerHTML = `<p class="hint-text">Enter BP, Weight, or Waist above to see gauges and 7-log averages.</p>`;
+      renderVitalsSparklineCard(null);
+      return;
+    }
 
     const gaugeHtml = sample.sys && sample.dia ? renderBPGaugeHTML(sample.sys, sample.dia) : "";
     const alerts = analyzeVitalsEntry(sample);
@@ -2168,6 +2384,7 @@
         <p class="alert-desc">${escapeHtml(a.desc)}</p>
       </div>
     `).join("");
+    renderVitalsSparklineCard(sample);
   }
 
   function renderVitalsRecent() {
@@ -2185,8 +2402,7 @@
         v.sys && v.dia ? `${v.sys}/${v.dia} mmHg` : "",
         v.weightVal ? `${v.weightVal} ${v.weightUnit}` : "",
         v.pulse ? `HR ${v.pulse}` : "",
-        v.waistCm ? `Waist ${v.waistCm} cm` : "",
-        v.context ? v.context : ""
+        v.waistCm ? `Waist ${v.waistCm} cm` : ""
       ].filter(Boolean);
       return `
         <div class="log-item">
@@ -2207,7 +2423,6 @@
       document.getElementById("vitals-date").value = getLocalDateISO();
       document.getElementById("vitals-time").value = getLocalTimeHHMM();
       document.getElementById("vitals-weight-unit").textContent = state.settings.defaultWeightUnit;
-      updateVitalsCtxUI();
     }
     document.getElementById("vitals-waist").placeholder = state.profile.waistCm ? `Last: ${state.profile.waistCm} cm` : "e.g. 84";
     renderLiveVitalsPreview();
@@ -2229,7 +2444,7 @@
       showToast("Enter Blood Pressure, Pulse, Weight, or Waist.");
       return;
     }
-    const entry = { id: editingVitalsId || uid(), date, time, sys, dia, pulse, weightVal, weightUnit, waistCm, context: vitalsSelectedCtx, notes };
+    const entry = { id: editingVitalsId || uid(), date, time, sys, dia, pulse, weightVal, weightUnit, waistCm, notes };
 
     if (editingVitalsId) {
       const idx = state.vitals.findIndex((v) => v.id === editingVitalsId);
@@ -2326,10 +2541,67 @@
     updateSleepQualityDesc(3);
   }
 
+  function renderSleepBarsCard(sorted) {
+    const card = document.getElementById("sleep-bars-card");
+    if (!card) return;
+    const recent = sorted.slice(0, 7).reverse();
+    if (!recent.length) {
+      card.innerHTML = `<h2>Sleep Duration &amp; Cycles</h2><p class="hint-text">Log sleep to chart your last 7 sessions and estimated 90-minute cycles.</p>`;
+      return;
+    }
+
+    const maxH = Math.max(9.5, ...recent.map((s) => Number(s.hours) || 0));
+    const W = 360, H = 132, padL = 26, padR = 10, padT = 16, padB = 24;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const slotW = plotW / recent.length;
+    const barW = Math.min(34, slotW - 10);
+    const refY = padT + plotH - (7 / maxH) * plotH;
+
+    const tierColor = (h) => (h < 6 ? "#bd4c3a" : h < 7 ? "#d4882a" : h <= 9.5 ? "#5a9469" : "#c9974c");
+
+    const bars = recent.map((s, i) => {
+      const h = Number(s.hours) || 0;
+      const bh = Math.max(3, (h / maxH) * plotH);
+      const bx = padL + i * slotW + (slotW - barW) / 2;
+      const by = padT + plotH - bh;
+      const col = tierColor(h);
+      return `
+        <rect class="mini-bar-rect" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="1"></rect>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text)" font-family="monospace">${h}h</text>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="8" fill="var(--muted)" font-family="monospace">${escapeHtml(s.date.slice(5))}</text>
+        <text x="${(bx + barW / 2).toFixed(1)}" y="${H - 2}" text-anchor="middle" font-size="7.5" fill="var(--info)" font-family="monospace">Q${s.quality || "-"}</text>
+      `;
+    }).join("");
+
+    const latest = recent[recent.length - 1];
+    const cycles = Math.round(((Number(latest.hours) || 0) * 60) / 90);
+    const bedHour = latest.bedtime ? Number(latest.bedtime.split(":")[0]) : null;
+    const isDaySleep = bedHour !== null && bedHour >= 5 && bedHour <= 17;
+    const noteBody = isDaySleep
+      ? `Latest session (~${cycles} sleep cycles) looks like daytime sleep—blackout curtains, cool room, and avoiding caffeine 6h before bed help protect deep N3 & REM stages.`
+      : `Latest session equals ~${cycles} complete 90-min sleep cycles. Consistently hitting 7–9h supports muscle protein synthesis, testosterone balance, and lower morning blood pressure.`;
+
+    card.innerHTML = `
+      <div class="card-header-row">
+        <h2>Last ${recent.length} Sleeps</h2>
+        <span class="pill pill-info">~${cycles} cycles (latest)</span>
+      </div>
+      <svg class="mini-bar-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+        <line x1="${padL}" y1="${refY.toFixed(1)}" x2="${W - padR}" y2="${refY.toFixed(1)}" stroke="var(--good)" stroke-dasharray="3,3" stroke-width="1"></line>
+        <text x="${padL - 4}" y="${(refY + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--good)" font-family="monospace">7h</text>
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border-strong)" stroke-width="1"></line>
+        ${bars}
+      </svg>
+      <div class="fact-note">
+        <b>Sleep Recovery Note</b>
+        ${escapeHtml(noteBody)}
+      </div>
+    `;
+  }
+
   function renderSleepTab() {
     if (!editingSleepId) document.getElementById("sleep-date").value = getLocalDateISO();
-    const targetHrs = Number(state.settings.sleepTargetHours) || 7;
-    document.getElementById("sleep-target-select").value = String(targetHrs);
+    const targetHrs = 7;
     updateSleepQualityDesc(sleepQualitySelection);
 
     const sorted = getSortedSleepDesc();
@@ -2342,7 +2614,7 @@
 
     const sumCard = document.getElementById("sleep-summary-card");
     if (!last7.length) {
-      sumCard.innerHTML = `<h2>Sleep Recovery Summary</h2><p class="hint-text">Log your sleep to see your 7-session average &amp; weekly sleep debt vs ${targetHrs}h/night.</p>`;
+      sumCard.innerHTML = `<h2>Sleep Recovery Summary</h2><p class="hint-text">Log your sleep to see your 7-session average &amp; weekly sleep balance (vs. 7h baseline).</p>`;
     } else {
       const cls = classifySleep(avg);
       const balStr = balance >= 0 ? `+${balance} hrs surplus` : `${balance} hrs sleep debt`;
@@ -2350,11 +2622,12 @@
       sumCard.innerHTML = `
         <div class="alert-box ${cls.tier}">
           <div class="alert-title"><span>Average: ${avg} hrs / sleep</span><span class="pill pill-${cls.tier}">${escapeHtml(cls.label)}</span></div>
-          <p class="alert-desc">Last ${last7.length} sleeps: ${totalHrs} hrs total (${balStr} vs ${targetHrs}h/sleep target)${qStr}.</p>
+          <p class="alert-desc">Last ${last7.length} sleeps: ${totalHrs} hrs total (${balStr} vs 7h clinical baseline)${qStr}.</p>
         </div>
       `;
     }
 
+    renderSleepBarsCard(sorted);
     renderSleepTimeline(sorted);
 
     const listEl = document.getElementById("sleep-recent-list");
@@ -2619,7 +2892,7 @@
     const r = 30;
     const circ = 2 * Math.PI * r;
     const offset = circ * (1 - score / 100);
-    const strokeCol = tier === "good" ? "#22d3a6" : tier === "info" ? "#38bdf8" : "#fbbf24";
+    const strokeCol = tier === "good" ? "#5a9469" : tier === "info" ? "#c9974c" : "#d97724";
 
     document.getElementById("trends-readiness-card").innerHTML = `
       <div class="readiness-row">
@@ -2831,8 +3104,8 @@
         }
       });
       renderLineChartSVG("trends-main-chart", [
-        { name: `Working Weight (${prefUnit})`, color: "#22d3a6", points: applyChartRange(ptsW) },
-        { name: `Est. 1RM (${prefUnit})`, color: "#38bdf8", points: applyChartRange(ptsRM) }
+        { name: `Working Weight (${prefUnit})`, color: "#d97724", points: applyChartRange(ptsW) },
+        { name: `Est. 1RM (${prefUnit})`, color: "#c9974c", points: applyChartRange(ptsRM) }
       ]);
       return;
     }
@@ -2846,7 +3119,7 @@
           return { rawDate: v.date, label: v.date.slice(5), y, tip: `${v.date}: ${y} ${prefUnit}` };
         });
       const goalW = Number(state.profile.goalWeight) || undefined;
-      renderLineChartSVG("trends-main-chart", [{ name: `Weight (${prefUnit})`, color: "#22d3a6", points: applyChartRange(pts) }], { refLine: goalW });
+      renderLineChartSVG("trends-main-chart", [{ name: `Weight (${prefUnit})`, color: "#5a9469", points: applyChartRange(pts) }], { refLine: goalW });
       return;
     }
 
@@ -2855,8 +3128,8 @@
         .filter((v) => Number(v.sys) > 0 && Number(v.dia) > 0)
         .sort((a, b) => `${a.date}T${a.time || ""}`.localeCompare(`${b.date}T${b.time || ""}`));
       renderLineChartSVG("trends-main-chart", [
-        { name: "Systolic", color: "#f87171", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.sys), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) },
-        { name: "Diastolic", color: "#38bdf8", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.dia), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) }
+        { name: "Systolic", color: "#bd4c3a", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.sys), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) },
+        { name: "Diastolic", color: "#c9974c", points: applyChartRange(bpEntries.map((v) => ({ rawDate: v.date, label: v.date.slice(5), y: Number(v.dia), tip: `${v.date} ${v.time || ""}: ${v.sys}/${v.dia} mmHg` }))) }
       ], { refLine: 120 });
       return;
     }
@@ -2869,14 +3142,14 @@
           const drop = Number(c.peakHR) - Number(c.recHR);
           return { rawDate: c.date, label: c.date.slice(5), y: drop, tip: `${c.date}: ${drop} bpm drop (${c.peakHR}→${c.recHR})` };
         });
-      renderLineChartSVG("trends-main-chart", [{ name: "2-Min HR Drop (bpm)", color: "#22d3a6", points: applyChartRange(pts) }], { refLine: 22 });
+      renderLineChartSVG("trends-main-chart", [{ name: "2-Min HR Drop (bpm)", color: "#d97724", points: applyChartRange(pts) }], { refLine: 22 });
       return;
     }
 
     const sleepPts = [...state.sleep]
       .sort((a, b) => `${a.date}T${a.waketime || "00:00"}`.localeCompare(`${b.date}T${b.waketime || "00:00"}`))
       .map((s) => ({ rawDate: s.date, label: s.date.slice(5), y: Number(s.hours), tip: `${s.date} ${s.waketime || ""}: ${s.hours} hrs (Q ${s.quality || "-"}/5)` }));
-    renderLineChartSVG("trends-main-chart", [{ name: "Hours Slept", color: "#818cf8", points: applyChartRange(sleepPts) }], { refLine: Number(state.settings.sleepTargetHours) || 7 });
+    renderLineChartSVG("trends-main-chart", [{ name: "Hours Slept", color: "#5a9469", points: applyChartRange(sleepPts) }], { refLine: 7 });
   }
 
   function renderTrends() {
@@ -3033,14 +3306,14 @@
       const stats = Number(v.weightVal) > 0 ? computeProfileStats(v.weightVal, v.weightUnit, v.waistCm) : null;
       return {
         Date: v.date, Time: v.time || "", Systolic_mmHg: v.sys || "", Diastolic_mmHg: v.dia || "",
-        Pulse_bpm: v.pulse || "", BP_Status: bp ? bp.label : "", BP_Context: v.context || "", Weight: v.weightVal || "",
+        Pulse_bpm: v.pulse || "", BP_Status: bp ? bp.label : "", Weight: v.weightVal || "",
         Weight_Unit: v.weightVal ? (v.weightUnit || "lbs") : "", Waist_cm: v.waistCm || "",
         BMI: stats ? stats.bmi : "", Body_Status: stats ? (classifyBodyStatus(stats)?.label || "") : "", Notes: v.notes || ""
       };
     });
-    if (!vitalsRows.length) vitalsRows.push({ Date: "", Time: "", Systolic_mmHg: "", Diastolic_mmHg: "", Pulse_bpm: "", BP_Status: "No vitals logged yet", BP_Context: "", Weight: "", Weight_Unit: "", Waist_cm: "", BMI: "", Body_Status: "", Notes: "" });
+    if (!vitalsRows.length) vitalsRows.push({ Date: "", Time: "", Systolic_mmHg: "", Diastolic_mmHg: "", Pulse_bpm: "", BP_Status: "No vitals logged yet", Weight: "", Weight_Unit: "", Waist_cm: "", BMI: "", Body_Status: "", Notes: "" });
     const wsVitals = XLSX.utils.json_to_sheet(vitalsRows);
-    wsVitals["!cols"] = [{ wch: 12 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 28 }, { wch: 14 }, { wch: 9 }, { wch: 11 }, { wch: 10 }, { wch: 8 }, { wch: 32 }, { wch: 26 }];
+    wsVitals["!cols"] = [{ wch: 12 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 28 }, { wch: 9 }, { wch: 11 }, { wch: 10 }, { wch: 8 }, { wch: 32 }, { wch: 26 }];
     XLSX.utils.book_append_sheet(wb, wsVitals, "BP_and_Weight");
 
     const sleepRows = getSortedSleepDesc().map((s) => ({
@@ -3126,7 +3399,7 @@
     }
     if (historyFilter === "all" || historyFilter === "vitals") {
       state.vitals.forEach((v) => {
-        const hay = `${v.date} ${v.sys || ""}/${v.dia || ""} ${v.weightVal || ""} ${v.waistCm || ""} ${v.context || ""} ${v.notes || ""}`.toLowerCase();
+        const hay = `${v.date} ${v.sys || ""}/${v.dia || ""} ${v.weightVal || ""} ${v.waistCm || ""} ${v.notes || ""}`.toLowerCase();
         if (!q || hay.includes(q)) items.push({ type: "vitals", date: v.date, sortKey: `${v.date}T${v.time || "12:00"}`, data: v });
       });
     }
@@ -3156,7 +3429,7 @@
         rows.push([c.date, "Cardio", c.activity || c.mode, det, c.notes || ""]);
       } else if (item.type === "vitals") {
         const v = item.data;
-        const det = [v.sys && v.dia ? `${v.sys}/${v.dia} mmHg` : "", v.pulse ? `HR ${v.pulse}` : "", v.weightVal ? `${v.weightVal} ${v.weightUnit}` : "", v.waistCm ? `Waist ${v.waistCm}cm` : "", v.context || ""].filter(Boolean).join(" | ");
+        const det = [v.sys && v.dia ? `${v.sys}/${v.dia} mmHg` : "", v.pulse ? `HR ${v.pulse}` : "", v.weightVal ? `${v.weightVal} ${v.weightUnit}` : "", v.waistCm ? `Waist ${v.waistCm}cm` : ""].filter(Boolean).join(" | ");
         rows.push([v.date, "Vitals", v.time || "", det, v.notes || ""]);
       } else {
         const s = item.data;
@@ -3235,8 +3508,7 @@
           v.sys && v.dia ? `${v.sys}/${v.dia} mmHg` : "",
           v.pulse ? `HR ${v.pulse}` : "",
           v.weightVal ? `${v.weightVal} ${v.weightUnit}` : "",
-          v.waistCm ? `Waist ${v.waistCm}cm` : "",
-          v.context || ""
+          v.waistCm ? `Waist ${v.waistCm}cm` : ""
         ].filter(Boolean);
         return `
           <div class="log-item">
@@ -3289,6 +3561,7 @@
       applyTheme(state.settings.theme);
       saveState();
     });
+    document.getElementById("btn-fullscreen").addEventListener("click", toggleFullscreen);
     document.getElementById("btn-wakelock").addEventListener("click", toggleWakeLock);
     document.getElementById("btn-install").addEventListener("click", async () => {
       if (!deferredInstallPrompt) return;
@@ -3604,30 +3877,7 @@
     });
     document.getElementById("btn-save-workout").addEventListener("click", saveWorkoutSession);
 
-    // Cardio events (presets + customizable weekly goal + cancel clears form)
-    document.getElementById("cardio-presets").addEventListener("click", (e) => {
-      const p = e.target.closest("[data-cardio-preset]")?.dataset.cardioPreset;
-      if (!p) return;
-      if (p === "walk20") {
-        setCardioMode("steady");
-        document.getElementById("cardio-activity").value = "Walk / Treadmill";
-        document.getElementById("cardio-duration").value = "20";
-      } else if (p === "walk30") {
-        setCardioMode("steady");
-        document.getElementById("cardio-activity").value = "Walk / Treadmill";
-        document.getElementById("cardio-duration").value = "30";
-      } else if (p === "hiit5") {
-        setCardioMode("cycling");
-        document.getElementById("cardio-reps").value = "5";
-        document.getElementById("cardio-duration").value = "7.5";
-      } else if (p === "hiit10") {
-        setCardioMode("cycling");
-        document.getElementById("cardio-reps").value = "10";
-        document.getElementById("cardio-duration").value = "15";
-      }
-      updateCardioEstimates();
-      showToast("Preset applied!");
-    });
+    // Cardio events (customizable weekly goal + cancel clears form)
     document.getElementById("cardio-goal-ring").addEventListener("click", (e) => {
       if (!e.target.closest("#btn-edit-cardio-goal")) return;
       const cur = Number(state.settings.weeklyCardioGoal) || 150;
@@ -3641,6 +3891,7 @@
       state.settings.weeklyCardioGoal = next;
       saveState();
       renderCardioGoalRing();
+      renderCardio14dChart();
       showToast(`Weekly cardio goal set to ${next} mins`);
     });
     document.getElementById("cardio-mode-steady").addEventListener("click", () => setCardioMode("steady"));
@@ -3679,13 +3930,7 @@
       showToast("Edit canceled.");
     });
 
-    // Vitals events (context chips + standalone waist + cancel clears form)
-    document.getElementById("vitals-context-row").addEventListener("click", (e) => {
-      const ctx = e.target.closest("[data-bp-ctx]")?.dataset.bpCtx;
-      if (!ctx) return;
-      vitalsSelectedCtx = vitalsSelectedCtx === ctx ? "" : ctx;
-      updateVitalsCtxUI();
-    });
+    // Vitals events (standalone waist + cancel clears form)
     document.getElementById("btn-toggle-bp-avg").addEventListener("click", () => document.getElementById("bp-averager-box").classList.toggle("hidden"));
     document.getElementById("btn-apply-bp-avg").addEventListener("click", () => {
       const s1 = Number(document.getElementById("bp1-sys").value), d1 = Number(document.getElementById("bp1-dia").value), p1 = Number(document.getElementById("bp1-pulse").value);
@@ -3749,19 +3994,12 @@
     });
     document.getElementById("btn-save-profile").addEventListener("click", saveProfile);
 
-    // Sleep events (Wake = Now + target hours + cancel clears form)
+    // Sleep events (Wake = Now + cancel clears form)
     document.getElementById("btn-sleep-wake-now").addEventListener("click", () => {
       document.getElementById("sleep-date").value = getLocalDateISO();
       document.getElementById("sleep-waketime").value = getLocalTimeHHMM();
       autoComputeSleepHours();
       showToast("Wake time set to now.");
-    });
-    document.getElementById("sleep-target-select").addEventListener("change", (e) => {
-      state.settings.sleepTargetHours = Number(e.target.value) || 7;
-      saveState();
-      markDirty("trends");
-      renderSleepTab();
-      showToast(`Sleep target set to ${state.settings.sleepTargetHours}h`);
     });
     document.getElementById("sleep-bedtime").addEventListener("change", autoComputeSleepHours);
     document.getElementById("sleep-waketime").addEventListener("change", autoComputeSleepHours);
@@ -3870,7 +4108,6 @@
       editingCardioId = null;
       editingVitalsId = null;
       editingSleepId = null;
-      vitalsSelectedCtx = "";
       rebuildWorkoutCaches();
       saveState();
       applyTheme(state.settings.theme);
@@ -3952,8 +4189,6 @@
         document.getElementById("vitals-weight-unit").textContent = v.weightUnit || "lbs";
         document.getElementById("vitals-waist").value = v.waistCm || "";
         document.getElementById("vitals-notes").value = v.notes || "";
-        vitalsSelectedCtx = v.context || "";
-        updateVitalsCtxUI();
         document.getElementById("editing-vitals-badge").classList.remove("hidden");
         document.getElementById("btn-cancel-edit-vitals").classList.remove("hidden");
         document.getElementById("btn-save-vitals").textContent = "Update Daily Log";
@@ -3995,7 +4230,7 @@
       }
     });
 
-    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("online", () => { updateOnlineStatus(); refreshWeather(true); });
     window.addEventListener("offline", updateOnlineStatus);
   }
 
@@ -4009,6 +4244,7 @@
   rebuildWorkoutCaches();
   applyTheme(state.settings.theme);
   updateOnlineStatus();
+  updateFullscreenBtn();
   updateBellBtnUI();
   updateTimerVisibility();
   bindEvents();
@@ -4016,5 +4252,7 @@
   checkBackupNudge();
   restoreTimerIfRunning();
   refreshWeather(true);
-  setInterval(() => refreshWeather(false), 5 * 60000);
+  setInterval(() => {
+    if (!document.hidden) refreshWeather(true);
+  }, 5 * 60000);
 })();

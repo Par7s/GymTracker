@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#05070c" />
+  <meta name="theme-color" content="#12100d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="description" content="Personal strength training, cardio, blood pressure, weight, body composition, and sleep tracker with Excel export." />
   <title>IronVital — Strength & Health Tracker</title>
 
@@ -31,29 +34,30 @@
 
       <div class="header-actions">
         <button type="button" class="icon-btn hidden" id="btn-install" title="Install App">Install</button>
-        <button type="button" class="icon-btn" id="btn-wakelock" title="Keep screen awake in gym">Awake: Off</button>
+        <button type="button" class="icon-btn" id="btn-fullscreen" title="Toggle Fullscreen">Full</button>
+        <button type="button" class="icon-btn" id="btn-wakelock" title="Keep screen awake in gym">Awake</button>
         <button type="button" class="icon-btn" id="btn-theme" title="Toggle Dark/Light Theme">Light</button>
       </div>
     </header>
 
-    <!-- Rest Timer Bar (Large Gym Touch Targets) -->
+    <!-- Rest Timer Bar (Brutalist Chronograph Panel) -->
     <div class="timer-bar" id="timer-bar">
       <div class="timer-top-row">
-        <div class="timer-left">
-          <span class="timer-label" id="timer-status-text">Rest Timer</span>
+        <div class="timer-dial">
+          <span class="timer-label" id="timer-status-text">REST</span>
           <span class="timer-readout" id="timer-display">00:00</span>
         </div>
         <div class="timer-top-actions">
-          <button type="button" class="timer-btn timer-icon-btn" id="btn-timer-bell" title="Enable Android Notification Vibration" aria-label="Notification alert">&#128276;</button>
-          <button type="button" class="timer-btn timer-plus-btn hidden" id="btn-timer-plus15">+15s</button>
-          <button type="button" class="timer-btn timer-stop-btn hidden" id="btn-timer-stop">Stop</button>
+          <button type="button" class="timer-btn timer-icon-btn" id="btn-timer-bell" title="Enable Android Notification Vibration" aria-label="Notification alert">BELL</button>
+          <button type="button" class="timer-btn timer-plus-btn hidden" id="btn-timer-plus15">+15</button>
+          <button type="button" class="timer-btn timer-stop-btn hidden" id="btn-timer-stop">STOP</button>
         </div>
       </div>
       <div class="timer-presets-row">
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="60">60s</button>
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="90">90s</button>
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="120">2m</button>
-        <button type="button" class="timer-btn timer-preset-btn" data-timer="180">3m</button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="60">60<span>s</span></button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="90">90<span>s</span></button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="120">2<span>m</span></button>
+        <button type="button" class="timer-btn timer-preset-btn" data-timer="180">3<span>m</span></button>
       </div>
       <div class="timer-track">
         <div class="timer-fill" id="timer-progress-fill"></div>
@@ -290,13 +294,6 @@
           <span class="pill pill-info hidden" id="editing-cardio-badge">Editing Entry</span>
         </div>
 
-        <div class="preset-chips-row mb-sm" id="cardio-presets">
-          <button type="button" class="chip-btn" data-cardio-preset="walk20">20m Walk</button>
-          <button type="button" class="chip-btn" data-cardio-preset="walk30">30m Treadmill</button>
-          <button type="button" class="chip-btn" data-cardio-preset="hiit5">5&times; HIIT Bike</button>
-          <button type="button" class="chip-btn" data-cardio-preset="hiit10">10&times; HIIT Bike</button>
-        </div>
-
         <div class="mode-switch">
           <button type="button" class="mode-btn active" id="cardio-mode-steady">Walk / Steady</button>
           <button type="button" class="mode-btn" id="cardio-mode-cycling">Indoor Cycling (HIIT)</button>
@@ -379,6 +376,10 @@
         <div id="cardio-live-feedback" class="feedback-stack"></div>
       </div>
 
+      <div class="card" id="cardio-hr-zones-card"></div>
+
+      <div class="card" id="cardio-14d-chart-card"></div>
+
       <div class="card">
         <h2>Recent Cardio Logs</h2>
         <div id="cardio-recent-list" class="log-list"></div>
@@ -452,17 +453,6 @@
         </div>
         <p class="hint-text">You can log Blood Pressure, Weight, or Waist separately. Saving Weight or Waist auto-syncs your Profile.</p>
 
-        <div class="field mt-sm">
-          <span>Reading Context (optional)</span>
-          <div class="preset-chips-row" id="vitals-context-row">
-            <button type="button" class="chip-btn" data-bp-ctx="Morning">Morning</button>
-            <button type="button" class="chip-btn" data-bp-ctx="Night">Night</button>
-            <button type="button" class="chip-btn" data-bp-ctx="Seated 5m">Seated 5m</button>
-            <button type="button" class="chip-btn" data-bp-ctx="Post-Coffee">Post-Coffee</button>
-            <button type="button" class="chip-btn" data-bp-ctx="Stressed">Stressed</button>
-          </div>
-        </div>
-
         <label class="field mt-sm">
           <span>Daily Notes</span>
           <input type="text" id="vitals-notes" class="input" placeholder="e.g. Morning fasted, after coffee, stressed..." />
@@ -478,6 +468,8 @@
         <h2>Health Analysis &amp; 7-Log Averages</h2>
         <div id="vitals-live-feedback" class="feedback-stack"></div>
       </div>
+
+      <div class="card" id="vitals-sparkline-card"></div>
 
       <div class="card">
         <h2>Recent Vitals Logs</h2>
@@ -529,16 +521,6 @@
         </div>
         <p class="hint-text" id="sleep-quality-desc">3 — Average: woke up groggy or had brief wake-ups.</p>
 
-        <div class="sleep-target-row mt-sm">
-          <span class="hint-inline">Daily sleep target:</span>
-          <select id="sleep-target-select" class="input compact-select" aria-label="Daily sleep target hours">
-            <option value="6.5">6.5 hrs</option>
-            <option value="7">7 hrs</option>
-            <option value="7.5">7.5 hrs</option>
-            <option value="8">8 hrs</option>
-          </select>
-        </div>
-
         <label class="field mt-sm">
           <span>Sleep Notes</span>
           <input type="text" id="sleep-notes" class="input" placeholder="e.g. Woke up once, late coffee, rested..." />
@@ -551,6 +533,7 @@
       </div>
 
       <div class="card" id="sleep-summary-card"></div>
+      <div class="card" id="sleep-bars-card"></div>
       <div class="card" id="sleep-timeline-card"></div>
 
       <div class="card">
@@ -807,13 +790,14 @@
     </section>
   </main>
 
-  <!-- Full-Screen Rest Timer Done Overlay -->
+  <!-- Full-Screen Rest Timer Done Overlay (Brutalist Liminal Afternoon Slate) -->
   <div class="timer-done-overlay hidden" id="timer-done-overlay" role="alertdialog" aria-modal="true" aria-label="Rest timer complete">
-    <div class="timer-done-content">
-      <div class="timer-done-badge">REST COMPLETE</div>
-      <div class="timer-done-time">00:00</div>
-      <div class="timer-done-sub">Time for your next set</div>
-      <div class="timer-done-tap">Tap anywhere to dismiss</div>
+    <div class="timer-done-frame">
+      <div class="timer-done-stamp">TIMER ENDED</div>
+      <div class="timer-done-headline">REST<br />OVER</div>
+      <div class="timer-done-rule"></div>
+      <div class="timer-done-sub">Step back under the bar.</div>
+      <div class="timer-done-tap">TAP ANYWHERE TO DISMISS</div>
     </div>
   </div>
 
