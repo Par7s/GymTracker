@@ -29,6 +29,6 @@ External libraries/APIs used:
 
 Because the app uses a Service Worker and web manifest, serve the folder over a local HTTP server (for example, `python -m http.server` or VS Code Live Server) rather than opening `index.html` directly from `file://`.
 
-## Note
+## Data & Privacy
 
-Built as a personal daily-use tool using vanilla JavaScript, HTML, CSS, and AI-assisted coding workflows, iterated and tweaked directly for mobile use.
+All workout, vitals, and sleep logs stay locally in your browser storage with no accounts, no backend database, and no tracking. Use the built-in Excel (`.xlsx`) or JSON export anytime to back up or move your data between devices.
